@@ -194,6 +194,42 @@ export function exportFuerClaude({ tage, heute, eintraege, tagesdaten, ziele, no
   return `Mein Stand aus der Kalorien-App:\n\n\`\`\`json\n${JSON.stringify(out, null, 1)}\n\`\`\``;
 }
 
+/* ---------- Sicherung ---------- */
+// Diese Einstellungen gehören zum Gerät oder sind Zugangsschlüssel und kommen nie in die Sicherung.
+export const NUR_GERAET = ["geraet", "push", "kochen", "besitzer", "liste", "kalender", "kalenderOffen"];
+const KV_ERLAUBT = ["ziele", "notiz", "importe", "anweisung", "laeden"];
+// Jeder Datensatz wird Feld für Feld neu aufgebaut. Unbekanntes und Ungültiges fällt weg.
+export function sicherungPruefen(d) {
+  if (d?.app !== "kalorien-sicherung" || !Array.isArray(d.eintraege) || !Array.isArray(d.kv)) return null;
+  const s = (x, n = 200) => (typeof x === "string" ? x.slice(0, n) : ""), z = (x, max = 1e5) => (typeof x === "number" && x >= 0 && x <= max ? x : 0), zn = (x, max) => z(x, max) || null;
+  const id = (x) => typeof x === "string" && /^[a-zA-Z0-9]{1,40}$/.test(x), mz = (x) => ["fruehstueck", "mittag", "abend", "snack"].includes(x), zeit = (x) => (typeof x === "number" && x > 0 && x < 1e14 ? x : 0);
+  const naehr = (x) => ({ kcal: z(x?.kcal, 20000), eiweiss: z(x?.eiweiss), kohlenhydrate: z(x?.kohlenhydrate), fett: z(x?.fett) });
+  const produkt = (x) => ({ code: s(x.code, 60), name: s(x.name), marke: s(x.marke), ...naehr(x), portion: zn(x.portion), packung: zn(x.packung), einheit: x.einheit === "ml" ? "ml" : "g", ...(x.quelle ? { quelle: s(x.quelle, 20) } : {}) });
+  const FORM = {
+    eintraege: (x) => id(x.id) && datumOk(x.datum) && mz(x.mahlzeit) && s(x.name) && { id: x.id, datum: x.datum, mahlzeit: x.mahlzeit, name: s(x.name), menge: s(x.menge, 60), ...naehr(x), erstellt: zeit(x.erstellt), ...(x.quelle ? { quelle: s(x.quelle, 20) } : {}), ...(x.offen === true && /^\d{6,14}$/.test(x.code) ? { offen: true, code: x.code } : {}), ...(x.lm && z(x.g) ? { g: z(x.g), lm: produkt(x.lm) } : {}), ...(x.rz && id(x.rz.id) ? { anzahl: z(x.anzahl, 50) || 1, rz: { id: x.rz.id, name: s(x.rz.name), naehr: naehr(x.rz.naehr) } } : {}) },
+    tage: (x) => datumOk(x.datum) && { datum: x.datum, wasser: z(x.wasser, 50000), gewicht: zn(x.gewicht, 400) },
+    produkte: (x) => s(x.code) && s(x.name) && produkt(x),
+    rezepte: (x) => id(x.id) && s(x.name) && Array.isArray(x.zutaten) && Array.isArray(x.schritte) && x.schritte.length > 0 && { id: x.id, name: s(x.name), beschreibung: s(x.beschreibung, 500), portionen: z(x.portionen, 50) || 2, zeit: zn(x.zeit, 2880), naehr: x.naehr ? naehr(x.naehr) : null, zutaten: x.zutaten.slice(0, 80).map((y) => ({ id: s(y?.id, 20), menge: zn(y?.menge), einheit: s(y?.einheit, 20), name: s(y?.name) })), schritte: x.schritte.slice(0, 60).map((y) => ({ titel: s(y?.titel, 80), text: s(y?.text, 2000), timer: zn(y?.timer, 43200) })), tipps: s(x.tipps, 1500) },
+    plan: (x) => id(x.id) && datumOk(x.datum) && mz(x.mahlzeit) && s(x.name) && { id: x.id, datum: x.datum, mahlzeit: x.mahlzeit, zeit: /^([01]\d|2[0-3]):[0-5]\d$/.test(x.zeit || "") ? x.zeit : null, name: s(x.name), rezept: s(x.rezept), portionen: z(x.portionen, 50), naehr: x.naehr ? naehr(x.naehr) : null, notiz: s(x.notiz, 300), ...(x.gegessen === true ? { gegessen: true } : {}) },
+    liste: (x) => artikel(x),
+  };
+  const out = { erstellt: datumOk(s(d.erstellt).slice(0, 10)) ? s(d.erstellt).slice(0, 10) : null, verworfen: 0 };
+  for (const [k, f] of Object.entries(FORM)) {
+    const roh = Array.isArray(d[k]) ? d[k] : [];
+    out[k] = roh.map((x) => (x && typeof x === "object" && f(x)) || null).filter(Boolean);
+    out.verworfen += roh.length - out[k].length;
+  }
+  const KV = {
+    ziele: (v) => Array.isArray(v) && v.filter((x) => datumOk(x?.ab)).map((x) => ({ ab: x.ab, kcal: Math.max(KCAL_MIN, z(x.kcal, 8000) || STANDARD_ZIELE.kcal), eiweiss: z(x.eiweiss, 500) || STANDARD_ZIELE.eiweiss, kohlenhydrate: z(x.kohlenhydrate, 1200) || STANDARD_ZIELE.kohlenhydrate, fett: z(x.fett, 400) || STANDARD_ZIELE.fett, wasser_ml: z(x.wasser_ml, 8000) || STANDARD_ZIELE.wasser_ml, gewicht_kg: zn(x.gewicht_kg, 400) })),
+    notiz: (v) => s(v?.text) && datumOk(v.datum) && { text: s(v.text, 1500), datum: v.datum },
+    importe: (v) => Array.isArray(v) && v.filter((x) => typeof x === "string" && x.length < 40).slice(-200),
+    anweisung: (v) => zn(v, 1000),
+    laeden: (v) => Array.isArray(v?.laeden) && { laeden: v.laeden.map((x) => s(x, 40)).filter(Boolean).slice(0, 8), plz: s(v.plz, 5).replace(/\D/g, "") },
+  };
+  out.kv = d.kv.filter((x) => KV_ERLAUBT.includes(x?.k)).map((x) => ({ k: x.k, v: KV[x.k](x.v) })).filter((x) => x.v);
+  return out;
+}
+
 /* ---------- Essensplan und Einkauf ---------- */
 export const rezeptZu = (p, rezepte) => rezepte.find((r) => r.name.toLowerCase() === (p.rezept || p.name).toLowerCase()) || null;
 export const planNaehr = (p, rezepte) => p.naehr || rezeptZu(p, rezepte)?.naehr || null;

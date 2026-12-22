@@ -1,9 +1,9 @@
 // Bei jeder Änderung an der App VERSION erhöhen, dann laden die Handys die neue Fassung.
-const VERSION = "1.2.0";
+const VERSION = "1.3.0";
 const CACHE = "app-" + VERSION;
 const DATEIEN = [
   "/", "/app.css", "/manifest.webmanifest", "/fonts/archivo.woff2",
-  "/js/app.js", "/js/util.js", "/js/logik.js", "/js/basis.js", "/js/db.js", "/js/scan.js", "/js/push.js", "/js/diagramm.js", "/js/rezept.js", "/js/ampel.js", "/js/liste.js", "/js/ics.js", "/js/teilen.js", "/js/kochen.js",
+  "/js/app.js", "/js/util.js", "/js/logik.js", "/js/basis.js", "/js/db.js", "/js/scan.js", "/js/push.js", "/js/diagramm.js", "/js/rezept.js", "/js/ampel.js", "/js/liste.js", "/js/ics.js", "/js/teilen.js", "/js/server.js", "/js/kochen.js",
   "/vendor/zxing-reader.js", "/vendor/zxing_reader.wasm",
   "/icons/icon-180.png", "/icons/icon-192.png", "/icons/icon-512.png",
 ];

@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { zutatenAusPlan, einkaufAnfrage, ausOFF, exportFuerClaude, fingerabdruck, importPruefen, jsonFinden, PROJEKTANWEISUNG, zieleAm, zusammenfassung } from "../public/js/logik.js";
+import { NUR_GERAET, sicherungPruefen, zutatenAusPlan, einkaufAnfrage, ausOFF, exportFuerClaude, fingerabdruck, importPruefen, jsonFinden, PROJEKTANWEISUNG, zieleAm, zusammenfassung } from "../public/js/logik.js";
 import { ampelErreichen, ampelKcal, ampelLebensmittel } from "../public/js/ampel.js";
 import { mengeText, rezeptEintrag, rezeptFuerClaude, schrittTeile, uhrText } from "../public/js/rezept.js";
 import { kalender } from "../public/js/ics.js";
-import { gruppen, listeHtml, mergen } from "../public/js/liste.js";
+import { gruppen, kategorien, listeHtml, listeText, mergen } from "../public/js/liste.js";
 import { naechsterTermin } from "../src/zeit.js";
 
 const H = "2026-12-22";
@@ -96,4 +96,24 @@ test("Zutaten aus dem Plan werden umgerechnet und zusammengezählt, Reste nicht"
 test("Kalender: Zeiten, Sonderzeichen, Zeilenlänge", () => {
   const k = kalender([{ id: "abcd", datum: "2026-12-24", mahlzeit: "abend", zeit: null, name: "Fondue; mit Brot, Birnen und einem sehr langen Namen für Grösse und Übung im Umbrechen", portionen: 2, kcal: 900, notiz: "a\nb" }], new Date("2026-12-22T18:00:00Z"));
   assert.match(k, /DTSTART:20261224T183000\r\n/); assert.match(k, /DTSTAMP:20261222T180000Z/); assert.match(k, /Fondue\\; mit Brot\\,/); for (const z of k.split("\r\n")) assert.ok(Buffer.byteLength(z) <= 75);
+});
+
+test("Sicherung: gültige Daten bleiben gleich, Eingeschleustes fällt weg, Zugänge kommen nie mit", () => {
+  assert.equal(sicherungPruefen({ app: "x" }), null); assert.equal(sicherungPruefen(null), null);
+  const lm = { code: "76", name: "Joghurt", marke: "", kcal: 65, eiweiss: 4, kohlenhydrate: 5, fett: 3.5, portion: 180, packung: null, einheit: "g" };
+  const e = { id: "abcd2345", datum: H, mahlzeit: "snack", name: "Joghurt", menge: "180 g", kcal: 117, eiweiss: 7.2, kohlenhydrate: 9, fett: 6.3, erstellt: 5, g: 180, lm };
+  const imp = importPruefen(PROJEKTANWEISUNG, new Set(["id-eines-eintrags"]), H).plan;
+  const d = { app: "kalorien-sicherung", version: 1, erstellt: "2026-12-22T19:00:00Z", eintraege: [e, { ...e, id: '"><script>' }, { ...e, id: "zz", datum: "x" }, null], tage: [{ datum: H, wasser: 500, gewicht: 80 }], produkte: [{ ...lm, quelle: "off" }], rezepte: imp.rezepte, plan: imp.essensplan, liste: imp.einkauf, kv: [{ k: "ziele", v: [{ ab: H, kcal: 500 }] }, { k: "besitzer", v: "a" }, { k: "liste", v: { pin: "1" } }, { k: "laeden", v: { laeden: ["Rewe"], plz: "10115" } }] };
+  const r = sicherungPruefen(d);
+  assert.deepEqual(r.eintraege, [e]); assert.equal(r.verworfen, 3); assert.deepEqual(r.tage, d.tage); assert.deepEqual(r.produkte, d.produkte); assert.deepEqual(r.rezepte, d.rezepte); assert.deepEqual(r.plan, d.plan); assert.deepEqual(r.liste, d.liste);
+  assert.deepEqual(r.kv.map((x) => x.k), ["ziele", "laeden"]); assert.equal(r.kv[0].v[0].kcal, 1200); for (const k of ["besitzer", "liste", "kalender"]) assert.ok(NUR_GERAET.includes(k));
+});
+
+test("Einkaufsliste: nach Laden, dann nach Kategorie, Kategorie wird erraten", () => {
+  const a = (id, name, laden, kategorie) => ({ id, name, laden, kategorie, t: 1 });
+  const l = mergen([a("aaaa", "Milch", "Rewe"), a("bbbb", "Äpfel", "Rewe"), a("cccc", "Kokosmilch", "Rewe"), a("dddd", "Klopapier", ""), a("eeee", "Brot", "Aldi"), a("ffff", "Bananen", "Rewe", "früchte und gemüse"), a("gggg", "Hundefutter", "Rewe", "Tierbedarf"), a("hhhh", "Wassermelone", "Rewe"), a("iiii", "Dingsbums", "Aldi"), a("jjjj", "Eier", "Aldi"), a("kkkk", "Reis", "Aldi")], []);
+  const g = gruppen(l); assert.deepEqual(g.map((x) => x[0]), ["Aldi", "Rewe", "Egal wo"]);
+  assert.deepEqual(kategorien(g[1][1]).map(([k, x]) => [k, x.map((y) => y.name).join()]), [["Früchte und Gemüse", "Äpfel,Bananen,Wassermelone"], ["Milchprodukte und Eier", "Milch"], ["Vorrat", "Kokosmilch"], ["Tierbedarf", "Hundefutter"]]);
+  assert.deepEqual(kategorien(g[0][1]).map((x) => x[0]), ["Brot und Backwaren", "Milchprodukte und Eier", "Vorrat", "Sonstiges"]); assert.equal(g[2][1][0].kategorie, "Haushalt");
+  assert.match(listeText(l), /REWE\nFrüchte und Gemüse:\n- Äpfel/);
 });

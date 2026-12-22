@@ -48,7 +48,7 @@ dlg.addEventListener("close", () => { clearInterval(takt); takt = null; sperre?.
 document.addEventListener("visibilitychange", () => { if (!document.hidden && dlg.open) { wachBleiben(); ticken(); } });
 
 function timerHtml() {
-  return Z.timer.map((t) => { const um = t.ende - Date.now() <= 0; return `<button class="lauf${um ? " um" : ""}" data-koch="timerWeg" data-id="${t.id}" aria-label="${esc(t.name)}: Timer ${um ? "fertig, schliessen" : "abbrechen"}"><span>${esc(t.name)}</span><b data-uhr="${t.id}">${um ? "Fertig" : uhrText(t.ende - Date.now())}</b></button>`; }).join("");
+  return Z.timer.map((t) => { const um = t.ende - Date.now() <= 0; return `<button class="lauf${um ? " um" : ""}" data-koch="timerWeg" data-id="${esc(t.id)}" aria-label="${esc(t.name)}: Timer ${um ? "fertig, schliessen" : "abbrechen"}"><span>${esc(t.name)}</span><b data-uhr="${esc(t.id)}">${um ? "Fertig" : uhrText(t.ende - Date.now())}</b></button>`; }).join("");
 }
 function zeichnen() {
   const n = R.schritte.length, i = Z.schritt, f = Z.portionen / R.portionen, ende = i >= n, s = R.schritte[i];
@@ -67,7 +67,7 @@ function ticken() {
   if (!Z || !dlg.open) return;
   let neu = false, um = false;
   for (const t of Z.timer) {
-    const rest = t.ende - Date.now(), el = dlg.querySelector(`[data-uhr="${t.id}"]`);
+    const rest = t.ende - Date.now(), el = dlg.querySelector(`[data-uhr="${esc(t.id)}"]`);
     if (rest > 0) { if (el) el.textContent = uhrText(rest); continue; }
     um = um || Date.now() - t.ende < 60000;
     if (!t.gemeldet) { t.gemeldet = true; neu = true; timerMelden(t.id, null); klingelt = 0; }

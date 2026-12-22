@@ -37,6 +37,18 @@ export default {
     }
     if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(req);
 
+    // Server-Code: Nur wer ihn kennt, darf hier etwas anlegen
+    const server = env.SERVER.get(env.SERVER.idFromName("server"));
+    if (url.pathname === "/api/server") {
+      if (req.method === "GET") return json(await server.status());
+      if (req.method !== "POST" || req.headers.get("Origin") !== url.origin) return json({ fehler: "Nicht erlaubt" }, 403);
+      const d = await req.json().catch(() => null);
+      const r = await server.anmelden(String(d?.code ?? "").slice(0, 200), d?.neu === true);
+      return json(r, r.status);
+    }
+    const besitzer = () => server.pruefen(req.headers.get("X-Besitzer") || "");
+    const CODE = { fehler: "Server-Code nötig", code: true };
+
     // PIN gegen ein Zugangs-Token tauschen
     const pin = url.pathname.match(/^\/api\/liste\/([0-9a-f]{32})\/pin$/);
     if (pin && req.method === "POST") {
@@ -60,7 +72,7 @@ export default {
         return json(r, r.status);
       }
       if (!/^[0-9a-f]{32}$/.test(key)) return json({ fehler: "Nicht erlaubt" }, 403);
-      if (req.method === "PUT") { const wert = liste ? (Array.isArray(d.items) ? mergen(d.items, []) : null) : planPruefen(d.plan); if (liste && d.pin !== undefined && !/^\d{4,8}$/.test(d.pin)) return json({ fehler: "PIN muss 4 bis 8 Ziffern haben" }, 400); return wert && (await stub.setzen(key, wert, liste, d.pin)) ? json({ ok: true }) : json({ fehler: "Nicht erlaubt" }, 403); }
+      if (req.method === "PUT") { if (!(await besitzer())) return json(CODE, 401); const wert = liste ? (Array.isArray(d.items) ? mergen(d.items, []) : null) : planPruefen(d.plan); if (liste && d.pin !== undefined && !/^\d{4,8}$/.test(d.pin)) return json({ fehler: "PIN muss 4 bis 8 Ziffern haben" }, 400); return wert && (await stub.setzen(key, wert, liste, d.pin)) ? json({ ok: true }) : json({ fehler: "Nicht erlaubt" }, 403); }
       if (req.method === "DELETE") return (await stub.loeschen(key)) ? json({ ok: true }) : json({ fehler: "Nicht erlaubt" }, 403);
       return json({ fehler: "Nicht erlaubt" }, 405);
     }
@@ -68,10 +80,12 @@ export default {
     // Umweg zu Open Food Facts, falls die direkte Abfrage vom Handy scheitert.
     const prod = url.pathname.match(/^\/api\/produkt\/(\d{6,14})$/);
     if (prod && req.method === "GET") {
+      if (!(await besitzer())) return json(CODE, 401);
       const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${prod[1]}.json?fields=${FELDER}`, { headers: { "User-Agent": AGENT } });
       return new Response(r.body, { status: r.status, headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=86400" } });
     }
     if (url.pathname === "/api/suche" && req.method === "GET") {
+      if (!(await besitzer())) return json(CODE, 401);
       const q = (url.searchParams.get("q") || "").slice(0, 80);
       if (q.length < 2) return json({ hits: [] });
       const r = await fetch(`https://world.openfoodfacts.org/cgi/search.pl?action=process&json=1&page_size=20&lc=de&fields=${FELDER}&search_terms=${encodeURIComponent(q)}`, { headers: { "User-Agent": AGENT } });
@@ -82,6 +96,7 @@ export default {
       const id = req.headers.get("X-Geraet") || "";
       if (!/^[0-9a-f]{32}$/.test(id)) return json({ fehler: "Gerätekennung fehlt" }, 400);
       if (req.method !== "GET" && req.headers.get("Origin") !== url.origin) return json({ fehler: "Nicht erlaubt" }, 403);
+      if (!(await besitzer())) return json(CODE, 401);
       const stub = env.ERINNERUNG.get(env.ERINNERUNG.idFromName(id));
 
       if (url.pathname === "/api/push/schluessel" && req.method === "GET") return json({ schluessel: await stub.schluessel() });
@@ -106,6 +121,54 @@ export default {
 
 const hash = async (s) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))), (b) => b.toString(16).padStart(2, "0")).join("");
 
+// Zählt Fehlversuche: nach 5 falschen 15 Minuten Pause, danach viermal so lang, höchstens 1 Tag.
+// Gezählt wird vor der Prüfung, damit gleichzeitige Anfragen das Limit nicht umgehen.
+// marke = Kennung von Code oder PIN: Ein neuer Code beginnt ohne alte Sperre.
+async function versuchen(storage, marke, pruefe) {
+  const alt = await storage.get("versuche"), v = alt?.marke === marke ? alt : { n: 0, bis: 0, marke }, jetzt = Date.now(), gesperrt = () => ({ status: 429, minuten: Math.ceil((v.bis - jetzt) / 60000) });
+  if (v.bis > jetzt) return gesperrt();
+  v.n++;
+  if (v.n % 5 === 0) v.bis = jetzt + Math.min(1440, 15 * 4 ** (v.n / 5 - 1)) * 60000;
+  await storage.put("versuche", v);
+  if (!(await pruefe())) return v.bis > jetzt ? gesperrt() : { status: 403, uebrig: 5 - (v.n % 5) };
+  await storage.delete("versuche");
+  return null;
+}
+
+// Ein einziges Objekt für den ganzen Server
+export class Server extends DurableObject {
+  // Kennung des gültigen Codes. Ein Secret EINRICHTUNGSCODE in Cloudflare hat Vorrang (Code vergessen).
+  async gueltig() {
+    if (this.env.EINRICHTUNGSCODE) return { salz: "secret", hash: await hash("secret" + this.env.EINRICHTUNGSCODE) };
+    return (await this.ctx.storage.get("code")) ?? null;
+  }
+  async status() { return { eingerichtet: !!(await this.gueltig()) }; }
+  async anmelden(code, neu) {
+    let c = await this.gueltig();
+    if (neu) {
+      if (c) return { status: 409 };
+      if (code.length < 8) return { status: 400 };
+      const salz = crypto.randomUUID();
+      c = { salz, hash: await hash(salz + code) };
+      if (await this.ctx.storage.get("code")) return { status: 409 };
+      await this.ctx.storage.put("code", c);
+    } else {
+      if (!c) return { status: 404 };
+      const f = await versuchen(this.ctx.storage, c.hash, async () => (await hash(c.salz + code)) === c.hash);
+      if (f) return f;
+    }
+    const token = crypto.randomUUID().replace(/-/g, "") + crypto.randomUUID().replace(/-/g, "");
+    // Jeder Zugang gilt nur für den Code, mit dem er entstanden ist
+    await this.ctx.storage.put("geraete", [...((await this.ctx.storage.get("geraete")) ?? []), { t: await hash(token), c: c.hash }].slice(-10));
+    return { status: 200, token };
+  }
+  async pruefen(token) {
+    if (!/^[0-9a-f]{64}$/.test(token)) return false;
+    const c = await this.gueltig(), t = await hash(token);
+    return !!c && ((await this.ctx.storage.get("geraete")) ?? []).some((g) => g.t === t && g.c === c.hash);
+  }
+}
+
 // Pro geteilter Liste oder Kalender-Abo ein Objekt
 export class Teilen extends DurableObject {
   async lesen() { return (await this.ctx.storage.get("wert")) ?? null; }
@@ -118,23 +181,17 @@ export class Teilen extends DurableObject {
     if (pin) {
       const salz = crypto.randomUUID();
       // Neue PIN: alle bisherigen Zugänge und Sperren verfallen
-      await this.ctx.storage.put({ pin: { salz, hash: await hash(salz + pin) }, zugaenge: [], versuche: { n: 0, bis: 0 } });
+      await this.ctx.storage.put({ pin: { salz, hash: await hash(salz + pin) }, zugaenge: [] });
     }
     return true;
   }
   async anmelden(pin) {
     const p = await this.ctx.storage.get("pin");
     if (!p) return { status: (await this.ctx.storage.get("wert")) ? 401 : 404, ohnePin: true };
-    const v = (await this.ctx.storage.get("versuche")) ?? { n: 0, bis: 0 }, jetzt = Date.now();
-    if (v.bis > jetzt) return { status: 429, minuten: Math.ceil((v.bis - jetzt) / 60000) };
-    // Versuch zuerst zählen, damit gleichzeitige Anfragen das Limit nicht umgehen
-    v.n++;
-    // Nach 5 Fehlversuchen 15 Minuten Pause, danach bei jedem 5. Fehler viermal so lang, höchstens 1 Tag
-    if (v.n % 5 === 0) v.bis = jetzt + Math.min(1440, 15 * 4 ** (v.n / 5 - 1)) * 60000;
-    await this.ctx.storage.put("versuche", v);
-    if ((await hash(p.salz + pin)) !== p.hash) return v.bis > jetzt ? { status: 429, minuten: Math.ceil((v.bis - jetzt) / 60000) } : { status: 403, uebrig: 5 - (v.n % 5) };
+    const f = await versuchen(this.ctx.storage, p.hash, async () => (await hash(p.salz + pin)) === p.hash);
+    if (f) return f;
     const zugang = crypto.randomUUID().replace(/-/g, "");
-    await this.ctx.storage.put({ versuche: { n: 0, bis: 0 }, zugaenge: [...((await this.ctx.storage.get("zugaenge")) ?? []), await hash(zugang)].slice(-20) });
+    await this.ctx.storage.put("zugaenge", [...((await this.ctx.storage.get("zugaenge")) ?? []), await hash(zugang)].slice(-20));
     return { status: 200, zugang };
   }
   async abgleichen(items, key, zugang) {

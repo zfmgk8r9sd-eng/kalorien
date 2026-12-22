@@ -1,8 +1,8 @@
 // Seite hinter dem geteilten Link. Braucht weder App noch Konto, aber die PIN.
-import { listeHtml, mergen } from "./liste.js";
+import { ladenWahl, listeHtml, mergen } from "./liste.js";
 import { neueId, tag } from "./util.js";
 const $ = (s) => document.querySelector(s), token = location.hash.slice(1), KEY = "liste-" + token;
-let items = [], zugang = "", offen = false, beendet = false, letztes = "";
+let items = [], zugang = "", offen = false, beendet = false, letztes = "", laeden = "";
 try { ({ items = [], zugang = "" } = JSON.parse(localStorage.getItem(KEY)) || {}); } catch { /* leer starten */ }
 if (!zugang) items = [];
 offen = !!zugang;
@@ -11,6 +11,8 @@ const ruf = (pfad, daten) => fetch(`/api/liste/${token}${pfad}`, { method: "POST
 function zeigen() {
   const h = offen ? listeHtml(items, tag()) : "";
   if (h !== letztes) $("#liste").innerHTML = letztes = h;
+  const la = [...new Set(items.filter((x) => !x.weg && x.laden).map((x) => x.laden))].sort(), w = ladenWahl(la, $("#laden select")?.value);
+  if (la.join() !== laeden) { laeden = la.join(); $("#laden").innerHTML = w; }
   $("#neu").hidden = !offen; $("#pin").hidden = offen || beendet;
 }
 function sperren(text) { zugang = ""; items = []; offen = false; merken(); $("#stand").textContent = text; zeigen(); }
@@ -32,7 +34,7 @@ document.addEventListener("click", (e) => {
   const w = e.target.closest("[data-artikelweg]"); if (w) aendern(w.dataset.artikelweg, { weg: true });
   if (e.target.closest("[data-fertigweg]")) { items = items.map((x) => (x.ok && !x.weg ? { ...x, weg: true, t: Date.now() } : x)); merken(); zeigen(); sync(); }
 });
-$("#neu").addEventListener("submit", (e) => { e.preventDefault(); const name = e.target.elements.name.value.trim(); if (!name) return; items = mergen([...items, { id: neueId(), name, t: Date.now() }], []); e.target.reset(); merken(); zeigen(); sync(); });
+$("#neu").addEventListener("submit", (e) => { e.preventDefault(); const name = e.target.elements.name.value.trim(); if (!name) return; items = mergen([...items, { id: neueId(), name, laden: e.target.elements.laden?.value || "", t: Date.now() }], []); e.target.elements.name.value = ""; merken(); zeigen(); sync(); });
 $("#pin").addEventListener("submit", async (e) => {
   e.preventDefault();
   const feld = e.target.elements.pin, f = $("#pinfehler"), b = $("#pin button"), melde = (t) => { f.textContent = t; f.hidden = false; };

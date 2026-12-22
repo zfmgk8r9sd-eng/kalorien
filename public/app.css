@@ -12,6 +12,7 @@
     --gruen: #3DB873; --gelb: #E2A93B; --rot: #F26A5E; --fokus: #4C8DF0; --warn: #F0B35E;
   }
 }
+[hidden] { display: none !important; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html { background: var(--grund); -webkit-text-size-adjust: 100%; }
 body { margin: 0; font: 400 1.0625rem/1.4 Archivo, system-ui, sans-serif; color: var(--tinte); background: var(--grund); overscroll-behavior-y: none; }
@@ -87,7 +88,9 @@ p > .ampel { margin-left: 0; margin-right: 0.125rem; }
 section > ol.schritte { margin-top: 0.5rem; } section > ol.schritte li { margin: 0.75rem 0; }
 
 /* Einkaufsliste */
-.neuartikel { display: grid; grid-template-columns: 1fr auto; gap: 0.5rem; } .neuartikel[hidden] { display: none; } .neuartikel .chip { min-height: 3rem; }
+.neuartikel { display: grid; grid-template-columns: 1fr auto; gap: 0.5rem; } .neuartikel[hidden] { display: none; } .neuartikel select, .neuartikel #laden { grid-column: 1 / -1; } .neuartikel #laden:empty { display: none; }
+select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23857c93' stroke-width='2'/%3E%3C/svg%3E") !important; background-repeat: no-repeat !important; background-position: right 0.875rem center !important; background-size: 0.75rem !important; }
+.mahlzeit h3 { font-size: 0.9375rem; font-weight: 650; color: var(--leise); padding: 0.875rem 0 0.125rem; } .neuartikel .chip { min-height: 3rem; }
 .artikel { display: flex; align-items: center; gap: 0.625rem; border-bottom: 1px solid var(--fein); min-height: 3.25rem; }
 .artikel label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.75rem; padding: 0.625rem 0; cursor: pointer; }
 .artikel input { appearance: none; -webkit-appearance: none; flex: none; width: 1.625rem; height: 1.625rem; margin: 0; border: 2px solid var(--tinte); border-radius: 3px; background: var(--papier); display: grid; place-items: center; }
