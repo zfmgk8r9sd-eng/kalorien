@@ -226,3 +226,13 @@ test("Haushaltsbuch: Monat, Preise, günstigster, Abgleich mit der Liste", () =>
   assert.equal(H2.letzterPreis("Linsen, rot", p).stueck, 1.69); assert.equal(H2.letzterPreis("Butter", p), null); assert.ok(H2.gekauft({ name: "Linsen" }, l)); assert.ok(!H2.gekauft({ name: "Milch" }, l)); assert.ok(H2.doppelt({ ...l[0], id: "zzzz" }, l)); assert.ok(!H2.doppelt(l[0], l));
   assert.deepEqual(sicherungPruefen({ app: "kalorien-sicherung", eintraege: [], kv: [{ k: "budget", v: 300 }], belege: [l[0], { id: "x" }] }).belege, [l[0]]);
 });
+
+test("Einkaufstage: Text wird zu Terminen, Gruppen, Kassenbon", async () => {
+  const L = await import("../public/js/liste.js"); let i = 0; const id = () => `neu${++i}x`, H3 = "2026-12-22", a = (menge, name, r = {}) => L.artikel({ id: "abcd", menge, name, ...r }), T = (m, r) => L.tageAusText(a(m, "Paprika", r), H3, id)?.map((x) => [x.menge, x.am, x.preis]);
+  assert.deepEqual(T("8 Stück, 4 davon am Mi 30.12.", { preis: 6 }), [["4 Stück", "", 3], ["4 Stück", "2026-12-30", 3]]); assert.deepEqual(T("3 x 500 g, 2 davon am Mi 30.12."), [["1 x 500 g", "", null], ["2 x 500 g", "2026-12-30", null]]);
+  assert.deepEqual(T("400 g, am Mi 30.12. kaufen"), [["400 g", "2026-12-30", null]]); assert.deepEqual(T("3 kg, am Mittwoch 2.1. kaufen"), [["3 kg", "2027-01-02", null]]); assert.equal(T("2 x 600 g und 800 g, die 800 g einfrieren"), undefined); assert.equal(T("3 Stück am Strunk"), undefined);
+  const p = importPruefen(JSON.stringify({ einkaufsliste: { ersetzen: true, artikel: [{ name: "Bananen", menge: "8 Stück", einkaufstag: "2026-12-28" }, { name: "Bananen", menge: "6 Stück", einkaufstag: "2026-12-30" }, { name: "Brokkoli", menge: "500 g, am Mi 30.12. kaufen" }] } }), new Set(), H3).plan.einkauf;
+  assert.deepEqual(p.map((x) => x.am), ["2026-12-28", "2026-12-30", "2026-12-30"]); assert.deepEqual(L.termine([...p, a("", "Milch")], "2026-12-29").map((x) => [x.name, x.l.length]), [["Nächster Einkauf", 1], ["Noch offen", 1], ["Morgen", 2]]);
+  const b = [H2.belegSauber({ id: "aaaa", datum: "2026-12-28", laden: "Aldi", posten: [{ name: "Bananen", preis: 2 }] })]; assert.deepEqual(p.map((x) => H2.gekauft(x, b)), [true, false, false]);
+  assert.match(L.listeText(p, H3), /\*Montag, 28\.12\.\*[^]*Bananen, 8 Stück[^]*\*Mittwoch, 30\.12\.\*/); assert.ok(!L.listeHtml([a("", "Milch")], H3).includes("termin"));
+});

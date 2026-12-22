@@ -47,4 +47,5 @@ export function letzterPreis(name, liste) {
 // Verglichen wird der Grundpreis, wenn alle einen haben, sonst der Preis pro Packung
 export function guenstigster(x) { const g = x.e.every((e) => e.grund !== null && e.einheit === x.e[0].einheit) ? "grund" : "stueck"; return { art: g, ...[...x.e].sort((a, b) => a[g] - b[g] || b.datum.localeCompare(a.datum))[0] }; }
 export function aenderung(x) { const [a, b] = x.e; if (!a || !b) return null; const g = a.grund !== null && b.grund !== null && a.einheit === b.einheit ? "grund" : "stueck"; return b[g] ? Math.round(((a[g] - b[g]) / b[g]) * 100) : null; }
-export const gekauft = (artikel, belege) => belege.some((b) => b.posten.some((p) => p.name.toLowerCase() === artikel.name.toLowerCase() || (passt(artikel.name, p.name) && passt(p.name, artikel.name))));
+// Was für einen späteren Tag geplant ist, bleibt auf der Liste
+export const gekauft = (artikel, belege) => belege.some((b) => !(artikel.am && artikel.am > b.datum) && b.posten.some((p) => p.name.toLowerCase() === artikel.name.toLowerCase() || (passt(artikel.name, p.name) && passt(p.name, artikel.name))));

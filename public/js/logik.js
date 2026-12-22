@@ -1,7 +1,7 @@
 // Reine Logik ohne Browser-Abhängigkeiten, damit sie testbar bleibt.
 import { EMOJI, tagesAmpel } from "./ampel.js";
 import { koerperSauber, MASSE, mass, massOk } from "./koerper.js";
-import { artikel } from "./liste.js";
+import { artikel, tageAusText } from "./liste.js";
 import { belegSauber, letzterPreis, monat, postenSumme, preise } from "./haushalt.js";
 import { baldAb, deckung, imVorrat, inhalt, verbraucht, vorratArtikel } from "./vorrat.js";
 import { mengeText, rezeptPruefen } from "./rezept.js";
@@ -172,11 +172,11 @@ export function importPruefen(text, vorhandeneIds = new Set(), heute = tag()) {
   plan.einkaufErsetzen = ek.ersetzen === true;
   for (const x of liste(ek.artikel)) {
     const roh = typeof x === "string" ? { name: x } : x || {};
-    const a = artikel({ ...roh, preis: zahl(roh.preis), bis: roh.aktion_bis, id: neueId(), t: Date.now() });
+    const a = artikel({ ...roh, am: roh.einkaufstag, preis: zahl(roh.preis), bis: roh.aktion_bis, id: neueId(), t: Date.now() });
     if (!a) { fehler.push("Einkaufsliste: Bei einem Artikel fehlt der Name."); continue; }
     if (a.bis && a.bis < heute) hinweise.push(`${a.name}: Die Aktion ist am ${a.bis} abgelaufen.`);
     if (a.aktion && !a.quelle) hinweise.push(`${a.name}: Zur Aktion fehlt eine Quelle.`);
-    plan.einkauf.push(a);
+    plan.einkauf.push(...(tageAusText(a, heute, neueId) || [a]));
   }
   for (const x of liste(o.vorrat)) {
     const n = x?.anzahl == null ? null : zahl(x.anzahl), art = ["dazu", "setzen", "weg"].includes(x?.aktion) ? x.aktion : n == null ? "setzen" : "dazu";
@@ -328,10 +328,12 @@ export const kochAnfrage = ({ heute, vorrat, rezepte, ziele, eintraege }) => {
   const z = zieleAm(ziele, heute), s = summe(eintraege.filter((e) => e.datum === heute));
   return `Was kann ich mit meinem Vorrat kochen? Nimm zuerst, was bald abläuft, und so wenig zusätzliche Zutaten wie möglich. Schlage mir drei Ideen in je einem Satz vor. Wenn ich eine auswähle, gib das Rezept aus.\n\n\`\`\`json\n${JSON.stringify({ heute, vorrat: vorratExport(vorrat, heute), gespeicherte_rezepte: rezepte.map((r) => r.name), heute_uebrig: { kcal: Math.round(z.kcal - s.kcal), eiweiss: Math.round(z.eiweiss - s.eiweiss) } }, null, 1)}\n\`\`\``;
 };
+// Beginnt der Plan erst in ein paar Tagen, zählt die Woche ab dem ersten geplanten Tag
+export const planBis = (plan, heute) => { const erster = plan.filter((p) => p.datum >= heute && p.datum <= plusTage(heute, 13) && !p.gegessen).map((p) => p.datum).sort()[0]; return plusTage(erster || heute, 6); };
 export function einkaufAnfrage({ heute, plan, rezepte, liste: ein, laeden, vorrat = [], belege = [] }) {
-  const bis = plusTage(heute, 6), kommend = plan.filter((p) => p.datum >= heute && p.datum <= bis && !p.gegessen && p.portionen);
-  const o = { heute, lieblingslaeden: laeden?.laeden || [], plz: laeden?.plz || undefined, essensplan: kommend.map((p) => ({ datum: p.datum, name: p.name, portionen: p.portionen, rezept_gespeichert: !!rezeptZu(p, rezepte) })), im_vorrat: vorratExport(vorrat, heute), letzte_preise: preisExport(belege, 80), zutaten_aus_rezepten: zutatenAusPlan(plan, rezepte, heute, bis).zutaten.map((z) => [z.menge, z.name].filter(Boolean).join(" ")), schon_auf_der_liste: ein.filter((x) => !x.ok && !x.weg).map((x) => [x.menge, x.name].filter(Boolean).join(" ")) };
-  return `Erstelle meine Einkaufsliste für die nächsten 7 Tage. Suche im Web nach den Aktionen dieser Woche in meinen Lieblingsläden und verteile die Artikel sinnvoll. Vergleiche mit letzte_preise, ob eine Aktion wirklich günstig ist. Gib das Ergebnis als "einkaufsliste" mit "ersetzen": true aus und übernimm auch, was schon auf der Liste steht. Was im Vorrat reicht, kommt nicht auf die Liste.\n\n\`\`\`json\n${JSON.stringify(o, null, 1)}\n\`\`\``;
+  const bis = planBis(plan, heute), kommend = plan.filter((p) => p.datum >= heute && p.datum <= bis && !p.gegessen && p.portionen);
+  const o = { heute, lieblingslaeden: laeden?.laeden || [], plz: laeden?.plz || undefined, essensplan: kommend.map((p) => ({ datum: p.datum, name: p.name, portionen: p.portionen, rezept_gespeichert: !!rezeptZu(p, rezepte) })), im_vorrat: vorratExport(vorrat, heute), letzte_preise: preisExport(belege, 80), zutaten_aus_rezepten: zutatenAusPlan(plan, rezepte, heute, bis).zutaten.map((z) => [z.menge, z.name].filter(Boolean).join(" ")), schon_auf_der_liste: ein.filter((x) => !x.ok && !x.weg).map((x) => ({ name: x.name, menge: x.menge || undefined, laden: x.laden || undefined, einkaufstag: x.am || undefined })) };
+  return `Erstelle meine Einkaufsliste bis zum ${bis}. Suche im Web nach den Aktionen dieser Woche in meinen Lieblingsläden und verteile die Artikel sinnvoll. Vergleiche mit letzte_preise, ob eine Aktion wirklich günstig ist. Gib das Ergebnis als "einkaufsliste" mit "ersetzen": true aus und übernimm auch, was schon auf der Liste steht. Was im Vorrat reicht, kommt nicht auf die Liste. Muss etwas später frisch gekauft werden, setze einen eigenen Artikel mit einkaufstag.\n\n\`\`\`json\n${JSON.stringify(o, null, 1)}\n\`\`\``;
 }
 
 /* ---------- Abend-Zusammenfassung ---------- */
@@ -352,7 +354,7 @@ export function zusammenfassung(eintraege, tagesdaten, z) {
 }
 
 /* ---------- Projektanweisung für Claude ---------- */
-export const ANWEISUNG_VERSION = 7;
+export const ANWEISUNG_VERSION = 8;
 export const PROJEKTANWEISUNG = `Du bist mein persönlicher Ernährungscoach. Ich führe mein Tagebuch in einer eigenen Kalorien-App auf dem iPhone. Du kannst die App nicht direkt lesen oder beschreiben: Ich kopiere dir meinen Stand als JSON, und du antwortest mit JSON, das ich in der App einfüge.
 
 SO ARBEITEST DU
@@ -389,6 +391,7 @@ ESSENSPLAN UND EINKAUF
 - Einen Essensplan gibst du unter "essensplan" aus, passend zu meinen Zielen, Vorlieben und Allergien. Frage beim ersten Mal, für wie viele Personen ich koche und an welchen Tagen ich wenig Zeit habe. Plane Reste ein.
 - Gib zu geplanten Gerichten, die ich kochen soll, in derselben Antwort auch das Rezept unter "rezepte" aus, falls es noch nicht gespeichert ist.
 - Für die Einkaufsliste rechnest du die Zutaten zusammen, rundest auf übliche Packungsgrößen und ordnest sie meinen Lieblingsläden zu. Höchstens zwei Läden, außer ich wünsche es anders.
+- Sind mehrere Einkäufe nötig, damit Frisches frisch bleibt, gib jedem Artikel einen einkaufstag. Brauche ich etwas an zwei Tagen, mach daraus zwei Artikel mit je eigener Menge und eigenem einkaufstag. Schreib Tage nie in menge oder name, sonst kann ich sie nicht einzeln abhaken. Plane keinen Einkauf auf Sonntage und Feiertage.
 - Nimm nur Läden in Deutschland. Beachte die PLZ, denn Angebote sind oft regional, und unterscheide Aldi Nord und Aldi Süd.
 - Aktionen: Suche im Web nach den Angeboten der laufenden Woche in diesen Läden. Trage aktion, aktion_bis und quelle nur ein, wenn du das Angebot auf einer aktuellen Seite gefunden hast und es heute noch gilt. Erfinde nie Preise oder Aktionen. Findest du nichts Verlässliches, lass die Felder weg und sag es mir.
 - Passe den Plan gern an gute Aktionen an, aber frag mich vorher.
@@ -438,7 +441,7 @@ Die Felder gelten auch für das Werkzeug. Ohne Werkzeug gib immer genau einen Co
     "ersetzen": false,
     "artikel": [
       { "name": "Möhren", "menge": "1 kg", "kategorie": "Obst und Gemüse", "laden": "Lidl", "preis": 1.95, "aktion": "30 % günstiger", "aktion_bis": "2026-02-09", "quelle": "https://www.example.com/aktion" },
-      { "name": "Rote Linsen", "menge": "500 g", "kategorie": "Vorrat", "laden": "Aldi" }
+      { "name": "Rote Linsen", "menge": "500 g", "kategorie": "Vorrat", "laden": "Aldi", "einkaufstag": "2026-02-02" }
     ]
   },
   "vorrat": [
@@ -467,6 +470,6 @@ REGELN ZUM JSON
 - rezepte: zutaten gelten für die genannten portionen, pro_portion ist Pflicht. Gleicher Name ersetzt das gespeicherte Rezept.
 - essensplan: kcal und Nährwerte gelten für meine Portion, portionen ist die frisch gekochte Menge für alle. Bei Resten ist portionen 0. "rezept" ist der genaue Name eines gespeicherten oder mitgelieferten Rezepts, sonst weglassen. Gleicher Tag und gleiche Mahlzeit ersetzt den bisherigen Plan. Geplantes gehört nicht unter "eintraege".
 - vorrat: aktion "dazu" bucht Packungen ein, "weg" bucht sie aus, "setzen" legt Anzahl oder Mindestbestand fest und ändert nur genannte Werte. Nimm genau den Namen aus meinem Vorrat, wenn es den Artikel schon gibt. einheit ist g, ml oder Stück.
-- einkaufsliste: ersetzen true leert zuerst die offene Liste, false ergänzt sie. preis in Euro für die ganze Menge, als Zahl ohne Währungszeichen. Rechne keine Preise aus anderen Währungen um, sondern lass sie weg. kategorie ist eine von: Obst und Gemüse, Brot und Backwaren, Fleisch und Fisch, Milchprodukte und Eier, Vorrat, Tiefkühl, Getränke, Haushalt, Sonstiges.
+- einkaufsliste: ersetzen true leert zuerst die offene Liste, false ergänzt sie. einkaufstag ist freiwillig, ohne ihn gilt der nächste Einkauf. preis in Euro für die ganze Menge, als Zahl ohne Währungszeichen. Rechne keine Preise aus anderen Währungen um, sondern lass sie weg. kategorie ist eine von: Obst und Gemüse, Brot und Backwaren, Fleisch und Fisch, Milchprodukte und Eier, Vorrat, Tiefkühl, Getränke, Haushalt, Sonstiges.
 - Eine Korrektur machst du so: alte id unter "loeschen", neuer Eintrag unter "eintraege". Die ids stehen in meinem Stand. Erfinde nie eine id.
 - Wiederhole keine Einträge, die ich schon übernommen habe.`;
