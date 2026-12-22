@@ -9,6 +9,7 @@ import { ANWEISUNG_VERSION, ausOFF, einkaufAnfrage, exportFuerClaude, fingerabdr
 import { kalender as kalenderDatei } from "./ics.js";
 import { euro, ladenWahl, listeHtml, listeText, mergen } from "./liste.js";
 import { aufListe, baldAb, deckung, einraeumen, gebucht, inhalt, nachkauf, vorratLesen, verbrauchFuer, vorratArtikel, vorratHtml, vorratMergen } from "./vorrat.js";
+import { neuesPaar, oeffnen as siegelOeffnen } from "./siegel.js";
 import * as Tresor from "./tresor.js";
 import * as Teilen from "./teilen.js";
 import * as Server from "./server.js";
@@ -17,11 +18,11 @@ import { mengeText, portionenText, rezeptEintrag, rezeptFuerClaude, schrittTeile
 import { ausBild, kameraStarten, normal, pruefziffer } from "./scan.js";
 import { datumText, esc, MAHLZEITEN, mahlzeitName, n0, n1, neueId, plusTage, tag, tagName, eingabe, feldwert } from "./util.js";
 
-const VERSION = "1.7.0";
+const VERSION = "1.8.0";
 const $ = (s, w = document) => w.querySelector(s);
 const ansicht = $("#ansicht"), tabs = $("#tabs"), blatt = $("#blatt"), kamera = $("#kamera");
 
-const D = { eintraege: [], tage: [], produkte: [], rezepte: [], plan: [], liste: [], vorrat: [], vorlagen: [], sicherung: null, laeden: null, listeTeil: null, kalender: null, besitzer: null, anweisung: null, ziele: [], notiz: null, letzterImport: null, importe: [], push: null };
+const D = { eintraege: [], tage: [], produkte: [], rezepte: [], plan: [], liste: [], vorrat: [], vorlagen: [], sicherung: null, briefkasten: null, post: [], laeden: null, listeTeil: null, kalender: null, besitzer: null, anweisung: null, ziele: [], notiz: null, letzterImport: null, importe: [], push: null };
 const S = { tab: "heute", datum: tag(), heute: tag(), zeitraum: 7, gewaehlt: null, exportTage: 1, mahlzeit: null, wahl: null, plan: null, cam: null, rezept: null, portionen: 2, kueche: "plan", mass: "gewicht" };
 
 const I = {
@@ -38,7 +39,7 @@ const icon = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${I[n
 /* ---------- Daten ---------- */
 async function laden() {
   [D.eintraege, D.tage, D.produkte, D.rezepte, D.plan, D.liste, D.vorrat, D.vorlagen] = await Promise.all(["eintraege", "tage", "produkte", "rezepte", "plan", "liste", "vorrat", "vorlagen"].map(DB.alle));
-  [D.ziele, D.notiz, D.letzterImport, D.importe, D.push, D.anweisung, D.laeden, D.listeTeil, D.kalender, D.besitzer, D.vorratAbzug, D.sicherung] = await Promise.all(["ziele", "notiz", "letzterImport", "importe", "push", "anweisung", "laeden", "liste", "kalender", "besitzer", "vorratAbzug", "sicherung"].map(DB.kv));
+  [D.ziele, D.notiz, D.letzterImport, D.importe, D.push, D.anweisung, D.laeden, D.listeTeil, D.kalender, D.besitzer, D.vorratAbzug, D.sicherung, D.briefkasten] = await Promise.all(["ziele", "notiz", "letzterImport", "importe", "push", "anweisung", "laeden", "liste", "kalender", "besitzer", "vorratAbzug", "sicherung", "briefkasten"].map(DB.kv));
   D.ziele ??= []; D.importe ??= [];
   if (D.laeden) D.laeden.laeden = D.laeden.laeden.filter((l) => !["Migros", "Coop", "Denner", "Volg"].includes(l)); // Auswahl aus älteren Versionen
   D.rezepte.sort((a, b) => a.name.localeCompare(b.name, "de"));
@@ -85,7 +86,7 @@ function heuteHtml() {
   const d = S.datum, es = amTag(d), s = summe(es), z = zieleAm(D.ziele, d), t = tagDaten(d), g = letztesGewicht(d), rest = Math.round(z.kcal - s.kcal), am = ampelAm(d), an = es.length > 0;
   const notiz = d === tag() && D.notiz && D.notiz.datum >= plusTage(d, -3) ? `<p class="notiz">${esc(D.notiz.text)}<br><span class="leise klein">Claude, ${tagName(D.notiz.datum).toLowerCase() === "heute" ? "heute" : datumText(D.notiz.datum, { day: "numeric", month: "long" })}</span></p>` : "";
   return `<header class="kopf"><div><h1>${tagName(d)}</h1><p class="leise">${datumText(d)}</p></div>
-    <button class="pfeil" data-tun="tag" data-n="-1" aria-label="Vorheriger Tag">${icon("links")}</button><button class="pfeil" data-tun="tag" data-n="1" aria-label="Nächster Tag" ${d >= plusTage(tag(), 7) ? "disabled" : ""}>${icon("rechts")}</button><button class="pfeil" data-tun="tab" data-tab="mehr" aria-label="Einstellungen">${icon("mehr")}</button></header>${D.besitzer ? "" : `<button class="knopf zweit kochtnoch" data-tun="serverCode">Server mit Code schützen</button>`}${sicherungHinweis()}${weiterKochen()}
+    <button class="pfeil" data-tun="tag" data-n="-1" aria-label="Vorheriger Tag">${icon("links")}</button><button class="pfeil" data-tun="tag" data-n="1" aria-label="Nächster Tag" ${d >= plusTage(tag(), 7) ? "disabled" : ""}>${icon("rechts")}</button><button class="pfeil" data-tun="tab" data-tab="mehr" aria-label="Einstellungen">${icon("mehr")}</button></header>${D.besitzer ? "" : `<button class="knopf zweit kochtnoch" data-tun="serverCode">Server mit Code schützen</button>`}${postHinweis()}${sicherungHinweis()}${weiterKochen()}
   <section class="etikett" aria-label="Tagesbilanz">
     <div class="ziffern"><span><b data-zahl="gegessen">${n0(s.kcal)}</b> gegessen</span><div class="ring">${ring(s.kcal / z.kcal, S.ring ?? 0, `${n0(s.kcal)} von ${n0(z.kcal)} Kilokalorien gegessen`)}<p><b data-zahl="rest">${n0(Math.abs(rest))}</b> ${rest >= 0 ? "kcal übrig" : "kcal darüber"}</p></div><span><b data-zahl="ziel">${n0(z.kcal)}</b> Ziel</span></div>
     ${an ? `<button class="ampelknopf" data-tun="ampel" aria-label="Ampel: ${am.kcal.wort}. Erklärung anzeigen">${zeichen(am.kcal, true)}<span>${am.kcal.wort[0].toUpperCase() + am.kcal.wort.slice(1)}</span></button>` : '<p style="height:1rem"></p>'}
@@ -123,11 +124,12 @@ function verlaufHtml() {
 
 function coachHtml() {
   const alt = D.anweisung !== ANWEISUNG_VERSION, neu = !D.importe.length || alt;
-  return `<header class="kopf schlicht"><h1>Coach</h1><p class="leise">Du chattest in deinem Claude-Projekt. Hier tauschst du die Daten aus.</p></header>
+  return `<header class="kopf schlicht"><h1>Coach</h1><p class="leise">Du chattest in deinem Claude-Projekt. Hier tauschst du die Daten aus.</p></header>${postHinweis()}
   ${D.notiz ? `<p class="notiz" style="margin:0 0 1.5rem">${esc(D.notiz.text)}<br><span class="leise klein">Claude, ${datumText(D.notiz.datum, { day: "numeric", month: "long" })}</span></p>` : ""}
   <section class="stapel"><h2>Claude zeigen, wo du stehst</h2>
     <div class="segment">${[[1, "Heute"], [7, "7 Tage"], [30, "30 Tage"]].map(([n, t]) => `<button data-tun="exportTage" data-n="${n}" aria-pressed="${S.exportTage === n}">${t}</button>`).join("")}</div>
     <button class="knopf zweit" data-tun="exportieren">Stand kopieren</button></section>
+  ${briefkastenKarte()}
   <section class="stapel"><h2>Antwort von Claude eintragen</h2>
     <p class="leise klein">Kopiere in Claude den Code-Block. Du siehst zuerst eine Vorschau.</p>
     <button class="knopf" data-tun="einfuegen">Aus Zwischenablage einfügen</button>
@@ -250,6 +252,46 @@ async function mehrereEintragen(l, text, extra = []) {
   melde(`${text}: ${n0(summe(neu).kcal)} kcal eingetragen`, "Rückgängig", () => sichern(neu.map((e) => ["eintraege", "del", e.id])));
 }
 const vorlageEintragen = (v) => mehrereEintragen(v.eintraege, v.name, [["vorlagen", "put", { ...v, mal: (v.mal || 0) + 1 }]]);
+
+/* ---------- Briefkasten: Claude wirft ein, bestätigt wird hier ---------- */
+let holtPost = false;
+const entschieden = new Set(); // schützt vor Antworten, die noch unterwegs waren
+async function postHolen() {
+  const k = D.briefkasten; if (!k || holtPost || !navigator.onLine || !D.besitzer) return;
+  holtPost = true;
+  try {
+    const erledigt = k.erledigt || [], r = await Server.ruf("/api/briefkasten");
+    if (r.token !== k.token || r.pub !== k.pub) { await DB.kvSetzen("briefkasten", null); D.briefkasten = null; D.post = []; return zeigen(); } // auf einem anderen Gerät neu eingerichtet
+    // Was hier schon entschieden wurde, aber offline blieb, jetzt vom Server löschen
+    for (const id of erledigt) await Server.ruf(`/api/briefkasten/${id}`, "DELETE");
+    if (erledigt.length) { D.briefkasten = { ...k, erledigt: (D.briefkasten.erledigt || []).filter((x) => !erledigt.includes(x)) }; await DB.kvSetzen("briefkasten", D.briefkasten); }
+    const post = [];
+    for (const p of r.post) if (!erledigt.includes(p.id) && !entschieden.has(p.id)) { try { post.push({ id: p.id, zeit: p.zeit, text: await siegelOeffnen(p.daten, k.privat) }); } catch { await Server.ruf(`/api/briefkasten/${p.id}`, "DELETE"); } }
+    for (let i = post.length; i--;) if (entschieden.has(post[i].id)) post.splice(i, 1);
+    const neu = post.filter((p) => !D.post.some((x) => x.id === p.id)).length, anders = neu || post.length !== D.post.length; D.post = post;
+    if (anders && !blatt.open && !kamera.open && !$("#kochen").open && ["heute", "coach"].includes(S.tab)) zeigen();
+    if (neu && !["heute", "coach"].includes(S.tab)) melde("Claude hat etwas eingeworfen", "Ansehen", postOeffnen);
+  } catch (e) { if (e.name === "CodeFehlt") await laden(); } finally { holtPost = false; }
+}
+async function postErledigt(id) {
+  entschieden.add(id); D.post = D.post.filter((p) => p.id !== id); zeigen();
+  try { await Server.ruf(`/api/briefkasten/${id}`, "DELETE"); }
+  catch { D.briefkasten = { ...D.briefkasten, erledigt: [...(D.briefkasten.erledigt || []), id].slice(-60) }; await DB.kvSetzen("briefkasten", D.briefkasten); }
+}
+const postOeffnen = () => { const p = D.post[0]; if (p) vorschau(p.text, p); };
+const postHinweis = () => (D.post.length ? `<button class="knopf kochtnoch" data-tun="postOeffnen">${D.post.length === 1 ? "Ein Vorschlag" : `${D.post.length} Vorschläge`} von Claude ansehen</button>` : "");
+const eingang = () => `${location.origin}/mcp/${D.briefkasten.token}`;
+function briefkastenKarte() {
+  return `<section class="stapel"><h2>Briefkasten für Claude</h2>${D.briefkasten ? '<p class="leise klein">Eingerichtet. Claude wirft Vorschläge ein, sie erscheinen hier und unter „Heute“. Eingetragen wird nur, was du bestätigst.</p><button class="knopf zweit" data-tun="briefkasten">Verwalten</button>' : '<p class="leise klein">Damit legt Claude Mahlzeiten, Rezepte und Listen direkt in die App, ohne Kopieren. Du bestätigst jeden Vorschlag. Dein Tagebuch kann Claude darüber nicht lesen.</p><button class="knopf zweit" data-tun="briefkasten">Einrichten</button>'}</section>`;
+}
+function briefkastenBlatt() {
+  oeffne("Briefkasten für Claude", D.briefkasten ? `<ol class="schritte"><li>Kopiere die Adresse.</li><li>Öffne im Browser claude.ai/customize/connectors, tippe auf „Add“ und „Add custom connector“.</li><li>Füge die Adresse ein, tippe auf „Continue“, nenne ihn „Kalorien-App“, wähle „No sign-in“ und tippe auf „Add“.</li><li>Schalte den Connector im Chat über + ein.</li><li>Kopiere die neue Projektanweisung in dein Projekt.</li></ol><button class="knopf" data-tun="eingangKopieren">Adresse kopieren</button><p class="leise klein">Behandle die Adresse wie ein Passwort. Wer sie kennt, kann dir Vorschläge einwerfen, aber nichts lesen und nichts eintragen.</p><button class="knopf zweit" data-tun="eingangNeu">Neue Adresse erstellen</button><button class="knopf text" data-tun="briefkastenAus">Briefkasten abschalten</button>`
+    : '<p><b>So bleibt dein Tagebuch privat:</b></p><ul class="liste-punkte"><li>Claude kann nur einwerfen. Lesen oder ändern geht über diesen Weg nicht.</li><li>Der Server verschlüsselt jeden Einwurf sofort. Öffnen kann ihn nur dieses iPhone.</li><li>Nach deiner Entscheidung wird er gelöscht, spätestens nach 7 Tagen.</li></ul><button class="knopf" data-tun="briefkastenAn">Briefkasten erstellen</button>');
+}
+async function briefkastenErstellen(neu) {
+  const paar = await neuesPaar(), r = await Server.ruf("/api/briefkasten", "PUT", { pub: paar.pub, zone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Berlin", neu });
+  D.briefkasten = { ...paar, token: r.token, erledigt: [] }; D.post = []; await DB.kvSetzen("briefkasten", D.briefkasten); zeigen(); briefkastenBlatt();
+}
 
 /* ---------- Automatische Sicherung ---------- */
 async function sicherungDaten() {
@@ -625,11 +667,12 @@ function neuerEintrag(l, groesse, n, alt) {
 }
 
 /* ---------- Import ---------- */
-function vorschau(text) {
+function vorschau(text, brief = null) {
+  S.brief = brief;
   const r = importPruefen(text, new Set(D.eintraege.map((e) => e.id)));
   S.plan = r.plan;
   const p = r.plan, fl = r.fehler.length ? `<div><h2>${r.ok ? "Wird nicht übernommen" : "Das hat nicht geklappt"}</h2><ul class="liste-punkte">${r.fehler.map((f) => `<li>${esc(f)}</li>`).join("")}</ul></div>` : "";
-  if (!r.ok) return oeffne("Antwort von Claude", `${fl}<button class="knopf zweit" data-tun="zu">Schließen</button>`);
+  if (!r.ok) return oeffne("Antwort von Claude", `${fl}${brief ? '<button class="knopf text" data-tun="postWeg">Verwerfen</button>' : ""}<button class="knopf zweit" data-tun="zu">Schließen</button>`);
   const doppelt = D.importe.includes(fingerabdruck(p));
   const ZN = { kcal: ["Kalorien", "kcal"], eiweiss: ["Eiweiß", "g"], kohlenhydrate: ["Kohlenhydrate", "g"], fett: ["Fett", "g"], wasser_ml: ["Wasser", "ml"], gewicht_kg: ["Zielgewicht", "kg"] }, alt = zieleAm(D.ziele, tag());
   const teile = [];
@@ -647,11 +690,11 @@ function vorschau(text) {
   if (p.loeschen.length) teile.push(`<div><h2>Wird gelöscht</h2><ul class="liste-punkte">${p.loeschen.map((id) => { const e = D.eintraege.find((x) => x.id === id); return `<li>${esc(e.name)}, ${n0(e.kcal)} kcal</li>`; }).join("")}</ul></div>`);
   if (p.notiz) teile.push(`<p class="notiz" style="margin:0">${esc(p.notiz)}</p>`);
   if (r.hinweise.length) teile.push(`<div><h2>Bitte prüfen</h2><ul class="liste-punkte">${r.hinweise.map((f) => `<li>${esc(f)}</li>`).join("")}</ul></div>`);
-  oeffne("Vorschau", teile.join("") + fl + `<button class="knopf" data-tun="uebernehmen">${doppelt ? "Trotzdem übernehmen" : "Übernehmen"}</button>`);
+  oeffne(brief ? "Vorschlag von Claude" : "Vorschau", (brief ? `<p class="leise klein">Eingeworfen am ${wann(brief.zeit)}</p>` : "") + teile.join("") + fl + `<button class="knopf" data-tun="uebernehmen">${doppelt ? "Trotzdem übernehmen" : "Übernehmen"}</button>${brief ? '<button class="knopf text" data-tun="postWeg">Verwerfen</button>' : ""}`);
 }
 const gleichesRezept = (x) => D.rezepte.find((r) => r.name.toLowerCase() === x.name.toLowerCase());
 async function uebernehmen() {
-  const p = S.plan; if (!p) return; S.plan = null;
+  const p = S.plan, brief = S.brief; if (!p) return; S.plan = null; S.brief = null;
   const ersetzt = p.rezepte.map(gleichesRezept).filter(Boolean);
   for (const r of p.rezepte) r.id = gleichesRezept(r)?.id || r.id;
   for (const r of ersetzt) await Kochen.verwerfen(r.id);
@@ -689,7 +732,8 @@ async function uebernehmen() {
   if (nurRezept) { S.rezept = p.rezepte[0].id; S.portionen = p.rezepte[0].portionen; }
   S.datum = p.eintraege.length ? p.eintraege.at(-1).datum : tag();
   await sichern(ae); scrollTo(0, 0);
-  melde("Übernommen", "Rückgängig", importZurueck);
+  if (brief) await postErledigt(brief.id);
+  if (brief && D.post.length) melde("Übernommen", `Weiter (${D.post.length})`, postOeffnen); else melde("Übernommen", "Rückgängig", importZurueck);
 }
 async function importZurueck() {
   const z = D.letzterImport; if (!z) return;
@@ -773,6 +817,12 @@ const TUN = {
   tresorStand: (b) => { S.wahl = { stand: S.staende.find((x) => x.id === b.dataset.id) }; oeffne("Passwort eingeben", `<form data-form="tresorOeffnen" class="stapel" style="gap:1rem"><p class="leise">Sicherung vom ${wann(S.wahl.stand.zeit)}</p><input type="text" name="username" autocomplete="username" value="Kalorien Sicherung" hidden><label class="feld">Passwort der Sicherung<input name="p1" type="password" maxlength="200" autocomplete="current-password" required></label><p class="fehler" role="alert" hidden></p><button class="knopf">Öffnen</button></form>`); },
   tresorAus: () => oeffne("Automatische Sicherung ausschalten?", '<p>Neue Einträge liegen dann wieder nur auf diesem iPhone.</p><button class="knopf" data-tun="tresorAusJa">Ausschalten, Sicherungen behalten</button><button class="knopf text" data-tun="tresorAusJa" data-weg="1">Ausschalten und Sicherungen löschen</button>'),
   tresorAusJa: async (b) => { if (b.dataset.weg) { try { await Tresor.loeschen(D.sicherung.quelle); } catch (e) { if (e.name === "CodeFehlt") return codeAbgelaufen(); zu(); return melde("Löschen braucht Internet. Es wurde nichts geändert."); } } await DB.kvSetzen("sicherung", null); D.sicherung = null; zu(); zeigen(); melde("Automatische Sicherung ausgeschaltet"); },
+  postOeffnen, briefkasten: briefkastenBlatt,
+  postWeg: async () => { const b = S.brief; S.brief = null; S.plan = null; zu(); await postErledigt(b.id); melde("Verworfen", D.post.length ? "Nächster" : "", postOeffnen); },
+  briefkastenAn: (b) => (D.besitzer ? ((b.disabled = true), briefkastenErstellen(false).catch((e) => { zu(); if (e.name === "CodeFehlt") return codeAbgelaufen(); melde("Das hat nicht geklappt. Dafür brauchst du Internet."); })) : serverCodeBlatt(briefkastenBlatt)),
+  eingangNeu: async () => { try { await briefkastenErstellen(true); melde("Neue Adresse erstellt. Trage sie in Claude ein."); } catch (e) { zu(); if (e.name === "CodeFehlt") return codeAbgelaufen(); melde("Dafür brauchst du Internet."); } },
+  eingangKopieren: () => { zu(); return kopieren(eingang(), "Adresse kopiert"); },
+  briefkastenAus: async () => { try { await Server.ruf("/api/briefkasten", "DELETE"); } catch (e) { zu(); if (e.name === "CodeFehlt") return codeAbgelaufen(); return melde("Dafür brauchst du Internet."); } await DB.kvSetzen("briefkasten", null); D.briefkasten = null; D.post = []; zu(); zeigen(); melde("Briefkasten abgeschaltet"); },
   laeden: laedenBlatt, laden: (b) => b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") !== "true"),
   listeTeilen: teilenBlatt, kalender: kalenderBlatt,
   serverCode: () => serverCodeBlatt(), teilenPin: () => (D.besitzer ? pinBlatt() : serverCodeBlatt(pinBlatt)),
@@ -979,7 +1029,7 @@ function installHinweis() {
 function aufwachen() {
   const h = tag();
   if (h !== S.heute) { if (S.datum === S.heute) S.datum = h; S.heute = h; if (!blatt.open && !kamera.open && !$("#kochen").open) zeigen(); }
-  nachladen(); listeSync(); autoSichern(); DB.kv("kalenderOffen").then((o) => o && planSync()); Push.auffrischen().catch(() => {});
+  nachladen(); listeSync(); autoSichern(); postHolen(); DB.kv("kalenderOffen").then((o) => o && planSync()); Push.auffrischen().catch(() => {});
 }
 async function start() {
   if ("switch" in HTMLInputElement.prototype) document.documentElement.classList.add("nativ"); // echter iPhone-Schalter
@@ -1000,6 +1050,7 @@ async function start() {
     document.addEventListener("visibilitychange", () => { if (document.hidden) { if (kamera.open) kameraZu(); } else { reg?.update().catch(() => {}); aufwachen(); } });
   }
   addEventListener("online", aufwachen);
+  setInterval(() => { if (!document.hidden) postHolen(); }, 15000);
   aufwachen();
 }
 start().catch((e) => { console.error(e); ansicht.innerHTML = '<h1>Die App kann nicht speichern</h1><p style="margin-top:.75rem">Der Speicher ist blockiert. Schalte den privaten Modus aus und öffne die App erneut.</p>'; });

@@ -8,6 +8,8 @@ import { gruppen, kategorien, listeHtml, listeText, mergen } from "../public/js/
 import { eingabe, zahl } from "../public/js/util.js";
 import * as T from "../public/js/tresor.js";
 import { behalten } from "../src/behalten.js";
+import { einwurfPruefen, uebersicht, WERKZEUG } from "../src/briefkasten.js";
+import { neuesPaar, oeffnen, versiegeln } from "../public/js/siegel.js";
 import * as V from "../public/js/vorrat.js";
 import { naechsterTermin } from "../src/zeit.js";
 
@@ -176,4 +178,17 @@ test("Sicherung: 7 Tage und je ein Stand aus älteren Monaten bleiben, pro Gerä
 test("Favoriten überstehen die Sicherung", () => {
   const v = { id: "abcd", name: "Mein Frühstück", eintraege: [{ name: "Brot", menge: "2 Scheiben", kcal: 200, eiweiss: 8, kohlenhydrate: 40, fett: 2 }], mal: 3, t: 5 };
   assert.deepEqual(sicherungPruefen({ app: "kalorien-sicherung", eintraege: [], kv: [], vorlagen: [v, { id: "x", name: "leer", eintraege: [] }] }).vorlagen, [v]); assert.ok(NUR_GERAET.includes("sicherung"));
+});
+
+test("Briefkasten: prüft, legt Tag und Mahlzeit fest, lässt Unbekanntes weg", () => {
+  const z = Date.parse("2026-12-22T22:30:00Z"); // in Berlin 23:30
+  const r = einwurfPruefen({ eintraege: [{ name: "Apfel", kcal: 95 }], wasser: [{ ml: 300 }], boese: 1 }, "Europe/Berlin", z);
+  assert.equal(r.daten.eintraege[0].datum, "2026-12-22"); assert.equal(r.daten.eintraege[0].mahlzeit, "snack"); assert.equal(r.daten.wasser[0].datum, "2026-12-22"); assert.equal(r.daten.boese, undefined); assert.equal(uebersicht(r.plan), "1 Eintrag, Wasser");
+  assert.equal(einwurfPruefen({ eintraege: [{ name: "Apfel", kcal: 95 }] }, "Europe/Berlin", z + 3600e3).daten.eintraege[0].datum, "2026-12-23");
+  assert.match(einwurfPruefen({ ziele: { kcal: 800 } }, "Europe/Berlin", z).fehler[0], /ärztliche/); assert.ok(einwurfPruefen({}, "Europe/Berlin").fehler.length); assert.ok(einwurfPruefen([], "Europe/Berlin").fehler.length);
+  // Das Werkzeug kennt alle Felder der Projektanweisung
+  const o = jsonFinden(PROJEKTANWEISUNG); for (const k of Object.keys(o)) if (!["app", "version", "gewicht"].includes(k)) assert.ok(WERKZEUG.inputSchema.properties[k], k);
+});
+test("Briefkasten: nur der richtige Schlüssel öffnet das Siegel", async () => {
+  const a = await neuesPaar(), b = await neuesPaar(), s = await versiegeln("Käse 🧀", a.pub); assert.equal(await oeffnen(s, a.privat), "Käse 🧀"); await assert.rejects(oeffnen(s, b.privat)); assert.equal(a.privat.extractable, false); assert.match(a.pub, /^[A-Za-z0-9+/]{87}=$/);
 });

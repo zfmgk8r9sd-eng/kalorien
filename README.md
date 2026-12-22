@@ -14,6 +14,10 @@ Privates Ernährungstagebuch als Web-App fürs iPhone: Barcode-Scan, offline nut
 
 Jede Änderung auf dem Haupt-Branch veröffentlicht Cloudflare automatisch. Bei Änderungen an der App `VERSION` in `public/sw.js` und `public/js/app.js` erhöhen.
 
+## Briefkasten für Claude
+
+`/mcp/<geheime Adresse>` ist ein MCP-Server mit genau einem Werkzeug zum Einwerfen. Er liefert nie Daten aus der App zurück. Einwürfe werden sofort mit dem öffentlichen Schlüssel des iPhones versiegelt, nach der Entscheidung in der App gelöscht und verfallen sonst nach 7 Tagen.
+
 ## Server-Code vergessen oder von jemand anderem gesetzt
 
 In Cloudflare den Worker `kalorien` öffnen, unter **Settings** > **Variables and Secrets** ein Secret namens `EINRICHTUNGSCODE` mit einem neuen Code anlegen und speichern. Es hat Vorrang vor dem alten Code, alle bisherigen Anmeldungen verfallen. Danach in der App den neuen Code eingeben.
