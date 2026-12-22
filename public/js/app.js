@@ -5,14 +5,14 @@ import { gewichtDiagramm, kalorienDiagramm, strichcode } from "./diagramm.js";
 import * as Kochen from "./kochen.js";
 import { ANWEISUNG_VERSION, ausOFF, einkaufAnfrage, exportFuerClaude, fingerabdruck, importPruefen, KCAL_MIN, mahlzeitNachUhr, MAKROS, planNaehr, portion, PROJEKTANWEISUNG, rezeptZu, zutatenAusPlan, summe, zieleAm, zusammenfassung } from "./logik.js";
 import { kalender as kalenderDatei } from "./ics.js";
-import { listeHtml, listeText, mergen } from "./liste.js";
+import { euro, listeHtml, listeText, mergen } from "./liste.js";
 import * as Teilen from "./teilen.js";
 import * as Push from "./push.js";
 import { mengeText, portionenText, rezeptEintrag, rezeptFuerClaude, schrittTeile, zutatText, dauerText } from "./rezept.js";
 import { ausBild, kameraStarten, normal, pruefziffer } from "./scan.js";
 import { datumText, esc, MAHLZEITEN, mahlzeitName, n0, n1, neueId, plusTage, tag, tagName, zahl } from "./util.js";
 
-const VERSION = "1.1.0";
+const VERSION = "1.1.1";
 const $ = (s, w = document) => w.querySelector(s);
 const ansicht = $("#ansicht"), tabs = $("#tabs"), blatt = $("#blatt"), kamera = $("#kamera");
 
@@ -115,7 +115,7 @@ function coachHtml() {
     <details id="textfeld"><summary>Text selbst einfügen ${icon("rechts")}</summary><div class="stapel"><textarea id="importtext" aria-label="JSON von Claude" placeholder='{ "eintraege": [ … ] }' autocapitalize="off" autocorrect="off" spellcheck="false"></textarea><button class="knopf zweit" data-tun="textPruefen">Vorschau anzeigen</button></div></details>
     ${D.letzterImport ? '<button class="knopf text" data-tun="importZurueck">Letzten Import rückgängig machen</button>' : ""}</section>
   <section class="block"><details ${neu ? "open" : ""}><summary><h2>Claude-Projekt einrichten</h2>${icon("rechts")}</summary>
-    <div class="stapel">${alt && D.importe.length ? "<p><b>Es gibt eine neue Projektanweisung.</b> Ersetze die alte in deinem Projekt, damit Claude auch Rezepte liefern kann.</p>" : ""}<ol class="schritte"><li>Erstelle in Claude ein Projekt, zum Beispiel «Ernährungscoach».</li><li>Kopiere die Projektanweisung und füge sie im Projekt bei den Anweisungen ein.</li><li>Starte im Projekt einen Chat: «Lerne mich kennen und setze meine Ziele.»</li></ol>
+    <div class="stapel">${alt && D.importe.length ? "<p><b>Es gibt eine neue Projektanweisung.</b> Ersetze die alte in deinem Projekt, damit Claude alle Funktionen der App kennt.</p>" : ""}<ol class="schritte"><li>Erstelle in Claude ein Projekt, zum Beispiel «Ernährungscoach».</li><li>Kopiere die Projektanweisung und füge sie im Projekt bei den Anweisungen ein.</li><li>Starte im Projekt einen Chat: «Lerne mich kennen und setze meine Ziele.»</li></ol>
     <button class="knopf zweit" data-tun="anweisung">Projektanweisung kopieren</button></div></details></section>`;
 }
 
@@ -427,7 +427,7 @@ function vorschau(text) {
   if (p.lebensmittel.length) teile.push(`<p>Neu in deiner Liste: ${p.lebensmittel.map((l) => esc(l.name)).join(", ")}</p>`);
   if (p.rezepte.length) teile.push(`<div><h2>${p.rezepte.length === 1 ? "Rezept" : `${p.rezepte.length} Rezepte`}</h2><ul class="liste">${p.rezepte.map((x) => `<li class="zeile"><span>${esc(x.name)}<small>${x.zutaten.length} Zutaten, ${x.schritte.length} ${x.schritte.length === 1 ? "Schritt" : "Schritte"}${gleichesRezept(x) ? ". Ersetzt dein gespeichertes Rezept." : ""}</small></span>${x.naehr ? `<span class="wert">${n0(x.naehr.kcal)} kcal</span>` : ""}</li>`).join("")}</ul></div>`);
   if (p.essensplan.length) teile.push(`<div><h2>Essensplan</h2><ul class="liste">${p.essensplan.map((x) => `<li class="zeile"><span>${esc(x.name)}<small>${datumText(x.datum, { weekday: "short", day: "numeric", month: "numeric" })}, ${mahlzeitName(x.mahlzeit)}</small></span><span class="wert">${x.naehr ? n0(x.naehr.kcal) : ""}</span></li>`).join("")}</ul></div>`);
-  if (p.einkauf.length) teile.push(`<div><h2>Einkaufsliste: ${p.einkauf.length} Artikel</h2><p class="leise klein">${p.einkaufErsetzen ? "Ersetzt alles, was noch offen ist." : "Wird zu deiner Liste ergänzt."}</p><ul class="liste">${p.einkauf.map((x) => `<li class="zeile"><span>${esc(x.name)}<small>${esc([x.menge, x.laden, x.aktion && `Aktion: ${x.aktion}`].filter(Boolean).join(", "))}</small></span><span class="wert">${x.preis ? x.preis.toFixed(2) : ""}</span></li>`).join("")}</ul></div>`);
+  if (p.einkauf.length) teile.push(`<div><h2>Einkaufsliste: ${p.einkauf.length} Artikel</h2><p class="leise klein">${p.einkaufErsetzen ? "Ersetzt alles, was noch offen ist." : "Wird zu deiner Liste ergänzt."}</p><ul class="liste">${p.einkauf.map((x) => `<li class="zeile"><span>${esc(x.name)}<small>${esc([x.menge, x.laden, x.aktion && `Aktion: ${x.aktion}`].filter(Boolean).join(", "))}</small></span><span class="wert">${x.preis ? euro(x.preis) : ""}</span></li>`).join("")}</ul></div>`);
   if (p.loeschen.length) teile.push(`<div><h2>Wird gelöscht</h2><ul class="liste-punkte">${p.loeschen.map((id) => { const e = D.eintraege.find((x) => x.id === id); return `<li>${esc(e.name)}, ${n0(e.kcal)} kcal</li>`; }).join("")}</ul></div>`);
   if (p.notiz) teile.push(`<p class="notiz" style="margin:0">${esc(p.notiz)}</p>`);
   if (r.hinweise.length) teile.push(`<div><h2>Bitte prüfen</h2><ul class="liste-punkte">${r.hinweise.map((f) => `<li>${esc(f)}</li>`).join("")}</ul></div>`);

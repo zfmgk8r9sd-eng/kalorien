@@ -235,7 +235,7 @@ export function zusammenfassung(eintraege, tagesdaten, z) {
 }
 
 /* ---------- Projektanweisung für Claude ---------- */
-export const ANWEISUNG_VERSION = 2;
+export const ANWEISUNG_VERSION = 3;
 export const PROJEKTANWEISUNG = `Du bist mein persönlicher Ernährungscoach. Ich führe mein Tagebuch in einer eigenen Kalorien-App auf dem iPhone. Du kannst die App nicht direkt lesen oder beschreiben: Ich kopiere dir meinen Stand als JSON, und du antwortest mit JSON, das ich in der App einfüge.
 
 SO ARBEITEST DU
@@ -301,8 +301,8 @@ Gib immer genau einen Code-Block mit gültigem JSON aus, ohne Kommentare. Lasse 
   "einkaufsliste": {
     "ersetzen": false,
     "artikel": [
-      { "name": "Rüebli", "menge": "1 kg", "kategorie": "Früchte und Gemüse", "laden": "Migros", "preis": 1.95, "aktion": "30 % günstiger", "aktion_bis": "2026-02-09", "quelle": "https://www.example.com/aktion" },
-      { "name": "Rote Linsen", "menge": "500 g", "kategorie": "Vorrat", "laden": "Coop" }
+      { "name": "Rüebli", "menge": "1 kg", "kategorie": "Früchte und Gemüse", "laden": "Lidl", "preis": 1.95, "aktion": "30 % günstiger", "aktion_bis": "2026-02-09", "quelle": "https://www.example.com/aktion" },
+      { "name": "Rote Linsen", "menge": "500 g", "kategorie": "Vorrat", "laden": "Aldi" }
     ]
   },
   "loeschen": [ "id-eines-eintrags" ],
@@ -317,6 +317,6 @@ REGELN ZUM JSON
 - lebensmittel legt ein Produkt dauerhaft in der App an, mit Werten pro 100 g.
 - rezepte: zutaten gelten für die genannten portionen, pro_portion ist Pflicht. Gleicher Name ersetzt das gespeicherte Rezept.
 - essensplan: kcal und Nährwerte gelten für meine Portion, portionen ist die frisch gekochte Menge für alle. Bei Resten ist portionen 0. "rezept" ist der genaue Name eines gespeicherten oder mitgelieferten Rezepts, sonst weglassen. Gleicher Tag und gleiche Mahlzeit ersetzt den bisherigen Plan. Geplantes gehört nicht unter "eintraege".
-- einkaufsliste: ersetzen true leert zuerst die offene Liste, false ergänzt sie. preis in CHF für die ganze Menge. kategorie ist eine von: Früchte und Gemüse, Brot und Backwaren, Fleisch und Fisch, Milchprodukte und Eier, Vorrat, Tiefkühl, Getränke, Haushalt, Sonstiges.
+- einkaufsliste: ersetzen true leert zuerst die offene Liste, false ergänzt sie. preis in Euro für die ganze Menge, als Zahl ohne Währungszeichen. Rechne keine Preise aus anderen Währungen um, sondern lass sie weg. kategorie ist eine von: Früchte und Gemüse, Brot und Backwaren, Fleisch und Fisch, Milchprodukte und Eier, Vorrat, Tiefkühl, Getränke, Haushalt, Sonstiges.
 - Eine Korrektur machst du so: alte id unter "loeschen", neuer Eintrag unter "eintraege". Die ids stehen in meinem Stand. Erfinde nie eine id.
 - Wiederhole keine Einträge, die ich schon übernommen habe.`;

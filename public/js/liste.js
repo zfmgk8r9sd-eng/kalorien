@@ -3,7 +3,7 @@ const KAT = ["Früchte und Gemüse", "Brot und Backwaren", "Fleisch und Fisch", 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const kurz = (s, n) => String(s ?? "").trim().slice(0, n);
 const datum = (s) => (/^\d{4}-\d{2}-\d{2}$/.test(s || "") ? s : "");
-export const chf = (x) => `CHF ${Number(x).toFixed(2)}`;
+export const euro = (x) => `${Number(x).toFixed(2)} €`;
 export const kurzDatum = (s) => { const [, m, d] = s.split("-").map(Number); return `${d}.${m}.`; };
 
 export function artikel(x, jetzt = Date.now()) {
@@ -27,12 +27,12 @@ export function gruppen(items) {
 const zeile = (x, heute) => {
   const vorbei = x.bis && x.bis < heute;
   const aktion = x.aktion && !vorbei ? `<small class="aktion">Aktion: ${esc(x.aktion)}${x.bis ? `, bis ${kurzDatum(x.bis)}` : ""}</small>` : vorbei ? "<small>Aktion ist abgelaufen</small>" : "";
-  return `<li class="artikel${x.ok ? " ok" : ""}"><label><input type="checkbox" data-artikel="${x.id}" ${x.ok ? "checked" : ""}><span><span class="name">${esc(x.name)}</span>${x.menge ? `<small>${esc(x.menge)}</small>` : ""}${aktion}</span></label>${x.preis ? `<span class="wert">${x.preis.toFixed(2)}</span>` : ""}${x.quelle && !vorbei && !x.ok ? `<a href="${esc(x.quelle)}" target="_blank" rel="noopener noreferrer" aria-label="Quelle zu ${esc(x.name)}">Quelle</a>` : ""}<button class="weg" data-artikelweg="${x.id}" aria-label="${esc(x.name)} entfernen"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></li>`;
+  return `<li class="artikel${x.ok ? " ok" : ""}"><label><input type="checkbox" data-artikel="${x.id}" ${x.ok ? "checked" : ""}><span><span class="name">${esc(x.name)}</span>${x.menge ? `<small>${esc(x.menge)}</small>` : ""}${aktion}</span></label>${x.preis ? `<span class="wert">${euro(x.preis)}</span>` : ""}${x.quelle && !vorbei && !x.ok ? `<a href="${esc(x.quelle)}" target="_blank" rel="noopener noreferrer" aria-label="Quelle zu ${esc(x.name)}">Quelle</a>` : ""}<button class="weg" data-artikelweg="${x.id}" aria-label="${esc(x.name)} entfernen"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></li>`;
 };
 export function listeHtml(items, heute) {
   const g = gruppen(items), fertig = items.filter((x) => x.ok && !x.weg), offen = g.flatMap((x) => x[1]), total = offen.reduce((a, x) => a + (x.preis || 0), 0), mitPreis = offen.filter((x) => x.preis).length;
   return `${g.map(([laden, l]) => `<section class="mahlzeit"><header><h2>${esc(laden)}</h2><span class="leise klein">${l.length} Artikel</span></header><ul class="liste">${l.map((x) => zeile(x, heute)).join("")}</ul></section>`).join("")}
-    ${mitPreis ? `<p class="total"><span>${mitPreis < offen.length ? `Preis für ${mitPreis} von ${offen.length} Artikeln` : "Total, ohne Gewähr"}</span><b>${chf(total)}</b></p>` : ""}
+    ${mitPreis ? `<p class="total"><span>${mitPreis < offen.length ? `Preis für ${mitPreis} von ${offen.length} Artikeln` : "Total, ohne Gewähr"}</span><b>${euro(total)}</b></p>` : ""}
     ${fertig.length ? `<section class="mahlzeit"><header><h2>Im Wagen</h2><button class="textknopf" data-fertigweg>Entfernen</button></header><ul class="liste">${fertig.map((x) => zeile(x, heute)).join("")}</ul></section>` : ""}`;
 }
 export function listeText(items) {
