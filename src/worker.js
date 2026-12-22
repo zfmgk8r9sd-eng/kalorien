@@ -37,6 +37,15 @@ export default {
     }
     if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(req);
 
+    // PIN gegen ein Zugangs-Token tauschen
+    const pin = url.pathname.match(/^\/api\/liste\/([0-9a-f]{32})\/pin$/);
+    if (pin && req.method === "POST") {
+      if (req.headers.get("Origin") !== url.origin) return json({ fehler: "Nicht erlaubt" }, 403);
+      const d = await req.json().catch(() => null);
+      const r = await env.TEILEN.get(env.TEILEN.idFromName("l" + pin[1])).anmelden(String(d?.pin ?? "").slice(0, 20));
+      return json(r, r.status);
+    }
+
     // Geteilte Einkaufsliste und Kalender. Anlegen, ersetzen und löschen kann nur, wer den Schlüssel der App hat.
     const teil = url.pathname.match(/^\/api\/(liste|kalender)\/([0-9a-f]{32})$/);
     if (teil) {
@@ -45,9 +54,13 @@ export default {
       if (text.length > 400000) return json({ fehler: "Zu gross" }, 413);
       let d = {}; try { d = JSON.parse(text || "{}"); } catch { return json({ fehler: "Ungültig" }, 400); }
       const liste = teil[1] === "liste", stub = env.TEILEN.get(env.TEILEN.idFromName((liste ? "l" : "k") + teil[2])), key = req.headers.get("X-Schluessel") || "";
-      if (req.method === "POST" && liste) { const items = Array.isArray(d.items) ? await stub.abgleichen(d.items) : null; return items ? json({ items }) : json({ fehler: "Nicht gefunden" }, 404); }
+      if (req.method === "POST" && liste) {
+        if (!Array.isArray(d.items)) return json({ fehler: "Ungültig" }, 400);
+        const r = await stub.abgleichen(d.items, key, req.headers.get("X-Zugang") || "");
+        return json(r, r.status);
+      }
       if (!/^[0-9a-f]{32}$/.test(key)) return json({ fehler: "Nicht erlaubt" }, 403);
-      if (req.method === "PUT") { const wert = liste ? (Array.isArray(d.items) ? mergen(d.items, []) : null) : planPruefen(d.plan); return wert && (await stub.setzen(key, wert)) ? json({ ok: true }) : json({ fehler: "Nicht erlaubt" }, 403); }
+      if (req.method === "PUT") { const wert = liste ? (Array.isArray(d.items) ? mergen(d.items, []) : null) : planPruefen(d.plan); if (liste && d.pin !== undefined && !/^\d{4,8}$/.test(d.pin)) return json({ fehler: "PIN muss 4 bis 8 Ziffern haben" }, 400); return wert && (await stub.setzen(key, wert, liste, d.pin)) ? json({ ok: true }) : json({ fehler: "Nicht erlaubt" }, 403); }
       if (req.method === "DELETE") return (await stub.loeschen(key)) ? json({ ok: true }) : json({ fehler: "Nicht erlaubt" }, 403);
       return json({ fehler: "Nicht erlaubt" }, 405);
     }
@@ -91,21 +104,47 @@ export default {
   },
 };
 
+const hash = async (s) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))), (b) => b.toString(16).padStart(2, "0")).join("");
+
 // Pro geteilter Liste oder Kalender-Abo ein Objekt
 export class Teilen extends DurableObject {
   async lesen() { return (await this.ctx.storage.get("wert")) ?? null; }
-  async setzen(key, wert) {
+  async setzen(key, wert, liste, pin) {
     const k = await this.ctx.storage.get("schluessel");
     if (k && k !== key) return false;
+    // Beim erneuten Speichern gehen Häkchen der anderen nicht verloren
+    if (liste) wert = mergen((await this.ctx.storage.get("wert")) ?? [], wert);
     await this.ctx.storage.put({ schluessel: key, wert });
+    if (pin) {
+      const salz = crypto.randomUUID();
+      // Neue PIN: alle bisherigen Zugänge und Sperren verfallen
+      await this.ctx.storage.put({ pin: { salz, hash: await hash(salz + pin) }, zugaenge: [], versuche: { n: 0, bis: 0 } });
+    }
     return true;
   }
-  async abgleichen(items) {
+  async anmelden(pin) {
+    const p = await this.ctx.storage.get("pin");
+    if (!p) return { status: (await this.ctx.storage.get("wert")) ? 401 : 404, ohnePin: true };
+    const v = (await this.ctx.storage.get("versuche")) ?? { n: 0, bis: 0 }, jetzt = Date.now();
+    if (v.bis > jetzt) return { status: 429, minuten: Math.ceil((v.bis - jetzt) / 60000) };
+    // Versuch zuerst zählen, damit gleichzeitige Anfragen das Limit nicht umgehen
+    v.n++;
+    // Nach 5 Fehlversuchen 15 Minuten Pause, danach bei jedem 5. Fehler viermal so lang, höchstens 1 Tag
+    if (v.n % 5 === 0) v.bis = jetzt + Math.min(1440, 15 * 4 ** (v.n / 5 - 1)) * 60000;
+    await this.ctx.storage.put("versuche", v);
+    if ((await hash(p.salz + pin)) !== p.hash) return v.bis > jetzt ? { status: 429, minuten: Math.ceil((v.bis - jetzt) / 60000) } : { status: 403, uebrig: 5 - (v.n % 5) };
+    const zugang = crypto.randomUUID().replace(/-/g, "");
+    await this.ctx.storage.put({ versuche: { n: 0, bis: 0 }, zugaenge: [...((await this.ctx.storage.get("zugaenge")) ?? []), await hash(zugang)].slice(-20) });
+    return { status: 200, zugang };
+  }
+  async abgleichen(items, key, zugang) {
     const alt = await this.ctx.storage.get("wert");
-    if (!alt) return null;
+    if (!alt) return { status: 404 };
+    const besitzer = key && key === (await this.ctx.storage.get("schluessel"));
+    if (!besitzer && !(zugang && ((await this.ctx.storage.get("zugaenge")) ?? []).includes(await hash(zugang)))) return { status: 401, ohnePin: !(await this.ctx.storage.get("pin")) };
     const neu = mergen(alt, items);
     if (JSON.stringify(neu) !== JSON.stringify(alt)) await this.ctx.storage.put("wert", neu);
-    return neu;
+    return { status: 200, items: neu };
   }
   async loeschen(key) {
     const k = await this.ctx.storage.get("schluessel");

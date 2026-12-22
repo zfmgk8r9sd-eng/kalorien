@@ -12,7 +12,7 @@ import { mengeText, portionenText, rezeptEintrag, rezeptFuerClaude, schrittTeile
 import { ausBild, kameraStarten, normal, pruefziffer } from "./scan.js";
 import { datumText, esc, MAHLZEITEN, mahlzeitName, n0, n1, neueId, plusTage, tag, tagName, zahl } from "./util.js";
 
-const VERSION = "1.1.1";
+const VERSION = "1.2.0";
 const $ = (s, w = document) => w.querySelector(s);
 const ansicht = $("#ansicht"), tabs = $("#tabs"), blatt = $("#blatt"), kamera = $("#kamera");
 
@@ -182,10 +182,15 @@ function kalenderBlatt() {
     ? `<p>Dein Essensplan ist mit dem Kalender verbunden. Änderungen erscheinen dort von selbst, je nach iPhone-Einstellung mit etwas Verzögerung.</p><div class="stapel"><a class="knopf" href="${Teilen.kalenderLink(D.kalender, true)}">In Apple Kalender abonnieren</a><button class="knopf zweit" data-tun="kalenderLink">Adresse kopieren</button><button class="knopf text" data-tun="kalenderAus">Kalender-Abo beenden</button></div><p class="leise klein">Nur wer die Adresse kennt, kann den Plan sehen. Für Google Kalender: Adresse kopieren und am Computer unter «Kalender per URL» einfügen.</p>`
     : `<p><b>Abo:</b> Der Kalender aktualisiert sich, wenn sich der Plan ändert. Dafür liegt der Essensplan unter einer geheimen Adresse auf deinem Cloudflare-Server, dein Tagebuch nicht.</p><button class="knopf" data-tun="kalenderAn">Abo erstellen</button><p><b>Datei:</b> Einmalig übertragen. Spätere Änderungen kommen nicht an.</p><button class="knopf zweit" data-tun="kalenderDatei">Als Kalenderdatei teilen</button>`);
 }
+function pinBlatt() {
+  const neu = !D.listeTeil?.pin;
+  oeffne(neu ? "PIN für die Liste" : "PIN ändern", `<form data-form="pin" class="stapel" style="gap:1rem"><p>${neu ? "Wer den Link öffnet, muss zuerst diese PIN eingeben." : "Alle müssen danach die neue PIN eingeben."}</p>
+    <label class="feld">PIN, 4 bis 8 Ziffern<input name="pin" type="text" inputmode="numeric" maxlength="8" autocomplete="off" required></label><p class="fehler" role="alert" hidden></p><button class="knopf">${neu ? "Link mit PIN erstellen" : "PIN ändern"}</button></form>`);
+}
 function teilenBlatt() {
-  oeffne("Liste teilen", D.listeTeil
-    ? `<p>Alle mit dem Link sehen dieselbe Liste und können abhaken und ergänzen.</p><div class="stapel"><button class="knopf" data-tun="linkSenden">Link senden</button><button class="knopf zweit" data-tun="textSenden">Als Text senden</button><button class="knopf text" data-tun="teilenAus">Teilen beenden</button></div>`
-    : `<p><b>Gemeinsame Liste:</b> Alle mit dem Link haken auf derselben Liste ab, ohne App oder Konto. Dafür liegt die Einkaufsliste auf deinem Cloudflare-Server.</p><button class="knopf" data-tun="teilenAn">Link erstellen</button><p><b>Text:</b> Die Liste, wie sie jetzt ist, zum Beispiel für WhatsApp.</p><button class="knopf zweit" data-tun="textSenden">Als Text senden</button>`);
+  oeffne("Liste teilen", D.listeTeil?.pin
+    ? `<p>Alle mit Link und PIN sehen dieselbe Liste und können abhaken und ergänzen.</p><div class="rechnung"><span>PIN</span><b class="zahl">${esc(D.listeTeil.pin)}</b></div><p class="leise klein">Der Link enthält die PIN nicht. Gib sie am besten persönlich oder auf einem anderen Weg weiter.</p><div class="stapel"><button class="knopf" data-tun="linkSenden">Link senden</button><button class="knopf zweit" data-tun="teilenPin">PIN ändern</button><button class="knopf zweit" data-tun="textSenden">Als Text senden</button><button class="knopf text" data-tun="teilenAus">Teilen beenden</button></div>`
+    : `<p><b>Gemeinsame Liste:</b> Alle mit Link und PIN haken auf derselben Liste ab, ohne App oder Konto. Dafür liegt die Einkaufsliste auf deinem Cloudflare-Server.</p>${D.listeTeil ? "<p class=\"fehler\">Dein bisheriger Link hat noch keine PIN. Bis du eine setzt, ist er gesperrt.</p>" : ""}<button class="knopf" data-tun="teilenPin">PIN festlegen und Link erstellen</button><p><b>Text:</b> Die Liste, wie sie jetzt ist, zum Beispiel für WhatsApp.</p><button class="knopf zweit" data-tun="textSenden">Als Text senden</button>`);
 }
 function laedenBlatt() {
   const an = D.laeden?.laeden || [], alle = [...new Set(["Migros", "Coop", "Denner", "Aldi", "Lidl", "Volg", "Spar", ...an])];
@@ -520,7 +525,7 @@ const TUN = {
   },
   laeden: laedenBlatt, laden: (b) => b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") !== "true"),
   listeTeilen: teilenBlatt, kalender: kalenderBlatt,
-  teilenAn: async (b) => { b.disabled = true; try { D.listeTeil = await Teilen.starten("liste", { items: D.liste }); teilenBlatt(); } catch { b.disabled = false; zu(); melde("Der Link liess sich nicht erstellen. Dafür brauchst du Internet."); } },
+  teilenPin: pinBlatt,
   teilenAus: async () => { zu(); await Teilen.beenden("liste"); D.listeTeil = null; zeigen(); melde("Die Liste wird nicht mehr geteilt"); },
   linkSenden: () => { const url = Teilen.listenLink(D.listeTeil); return senden({ title: "Einkaufsliste", url }, url); },
   textSenden: () => { const t = listeText(D.liste); return senden({ text: t }, t); },
@@ -571,6 +576,14 @@ document.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key ==
 
 const zeigFehler = (f, t) => { const p = $(".fehler", f); p.textContent = t; p.hidden = false; p.scrollIntoView({ block: "nearest" }); };
 const FORM = {
+  pin: async (f, d) => {
+    const pin = d.pin.trim();
+    if (!/^\d{4,8}$/.test(pin)) return zeigFehler(f, "Die PIN braucht 4 bis 8 Ziffern.");
+    if (/^(\d)\1+$/.test(pin) || "0123456789".includes(pin) || "9876543210".includes(pin)) return zeigFehler(f, "Diese PIN ist zu leicht zu erraten. Nimm keine gleichen oder aufeinanderfolgenden Ziffern.");
+    const b = $(".knopf", f); b.disabled = true;
+    try { D.listeTeil = await Teilen.starten("liste", { items: D.liste, pin }); zeigen(); teilenBlatt(); }
+    catch { b.disabled = false; zeigFehler(f, "Das hat nicht geklappt. Du brauchst dafür Internet."); }
+  },
   artikel: async (f, d) => { const name = d.name.trim(); if (!name) return; await sichern(mergen([{ id: neueId(), name, t: Date.now() }], []).map((x) => ["liste", "put", x])); $("[data-form=artikel] input").focus(); },
   laeden: async (f, d) => {
     const l = [...f.querySelectorAll("[data-tun=laden][aria-pressed=true]")].map((b) => b.textContent); if (d.weiterer.trim()) l.push(d.weiterer.trim());

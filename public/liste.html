@@ -14,6 +14,11 @@
 <body>
 <main style="padding-bottom:3rem">
 <header class="kopf schlicht"><h1>Einkaufsliste</h1><p class="leise" id="stand" role="status">Wird geladen …</p></header>
+<form id="pin" class="stapel" hidden>
+<label class="feld">PIN<input name="pin" type="text" inputmode="numeric" maxlength="8" autocomplete="off" required></label>
+<p class="fehler" id="pinfehler" role="alert" hidden></p>
+<button class="knopf">Liste öffnen</button>
+</form>
 <form id="neu" class="neuartikel" hidden><input name="name" aria-label="Neuer Artikel" placeholder="Artikel hinzufügen" maxlength="100" autocomplete="off" enterkeyhint="done"><button class="chip">Dazu</button></form>
 <div id="liste"></div>
 </main>
