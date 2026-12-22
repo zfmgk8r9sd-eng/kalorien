@@ -10,6 +10,7 @@ import * as T from "../public/js/tresor.js";
 import { behalten } from "../src/behalten.js";
 import { einwurfPruefen, uebersicht, WERKZEUG } from "../src/briefkasten.js";
 import { neuesPaar, oeffnen, versiegeln } from "../public/js/siegel.js";
+import * as H2 from "../public/js/haushalt.js";
 import * as V from "../public/js/vorrat.js";
 import { naechsterTermin } from "../src/zeit.js";
 
@@ -162,7 +163,7 @@ test("Vorrat: Rezepte, Einkauf aus Plan, Abbuchen, Einräumen", () => {
   assert.deepEqual(V.verbrauchFuer(r.zutaten, v, 2), [{ id: "bbbb", n: 1 }, { id: "aaaa", n: 0.1 }, { id: "dddd", n: 1 }]);
   let i = 0; const e = V.einraeumen(mergen([{ id: "eeee", name: "Rote Linsen", menge: "2 × 500 g", ok: true }, { id: "ffff", name: "Reis", menge: "1 kg", ok: true }, { id: "gggg", name: "Milch" }], []), v, () => "neu" + i++);
   assert.deepEqual(e.vorrat.map((x) => [x.name, x.n, x.packung]), [["Rote Linsen", 3, 500], ["Reis", 1, 1000]]); assert.equal(e.liste.length, 2); assert.ok(e.liste.every((x) => x.weg));
-  const p = importPruefen(PROJEKTANWEISUNG, new Set(["id-eines-eintrags"]), H).plan.vorrat; assert.deepEqual(p.map((x) => [x.art, x.n, x.artikel.min]), [["dazu", 2, 0], ["setzen", null, 2]]);
+  const p = importPruefen(PROJEKTANWEISUNG, new Set(["id-eines-eintrags"]), H).plan.vorrat.filter((x) => !x.bon); assert.deepEqual(p.map((x) => [x.art, x.n, x.artikel.min]), [["dazu", 2, 0], ["setzen", null, 2]]);
   assert.equal(sicherungPruefen({ app: "kalorien-sicherung", eintraege: [], kv: [], vorrat: [l, { id: "x" }] }).vorrat.length, 1);
 });
 
@@ -191,4 +192,37 @@ test("Briefkasten: prüft, legt Tag und Mahlzeit fest, lässt Unbekanntes weg", 
 });
 test("Briefkasten: nur der richtige Schlüssel öffnet das Siegel", async () => {
   const a = await neuesPaar(), b = await neuesPaar(), s = await versiegeln("Käse 🧀", a.pub); assert.equal(await oeffnen(s, a.privat), "Käse 🧀"); await assert.rejects(oeffnen(s, b.privat)); assert.equal(a.privat.extractable, false); assert.match(a.pub, /^[A-Za-z0-9+/]{87}=$/);
+});
+
+test("Vorrat: Packungen mit verschiedenen Daten", () => {
+  let x = V.vorratArtikel({ id: "aaaa", name: "Joghurt", n: 2, mhd: "2027-01-10", packung: 500 }); assert.deepEqual(x.ch, [{ n: 2, mhd: "2027-01-10" }]); // aus älterer Version
+  x = V.vorratArtikel(V.gebucht(x, 1, H, 1, "2026-12-30")); x = V.vorratArtikel(V.gebucht(x, 2, H, 2)); assert.deepEqual(x.ch, [{ n: 1, mhd: "2026-12-30" }, { n: 2, mhd: "2027-01-10" }, { n: 2, mhd: "" }]); assert.equal(x.n, 5); assert.equal(x.mhd, "2026-12-30");
+  // Älteste zuerst, auch über mehrere hinweg
+  const y = V.vorratArtikel(V.gebucht(x, -1.5, H, 3)); assert.deepEqual(y.ch, [{ n: 1.5, mhd: "2027-01-10" }, { n: 2, mhd: "" }]);
+  assert.deepEqual(V.gebucht(x, -1, H, 3, "").ch.at(-1), { n: 1, mhd: "" }); assert.equal(V.gebucht(x, -99, H).n, 0);
+  const u = V.umdatiert(x, "", "2027-01-10"); assert.deepEqual(u.ch, [{ n: 1, mhd: "2026-12-30" }, { n: 3, mhd: "2027-01-10" }, { n: 1, mhd: "" }]); assert.equal(u.n, 5);
+  assert.deepEqual(V.vorratMergen([{ ...x, t: 5 }], [{ ...y, t: 9 }])[0].ch, y.ch); assert.deepEqual(V.vorratArtikel({ ...x, ch: [{ n: 1, mhd: "<b>" }, null] }).ch, [{ n: 1, mhd: "" }]);
+  assert.equal(V.datumWahl("2027-01-31").find((d) => d[0] === "1 Monat")[1], "2027-02-28"); assert.equal(V.datumWahl("2026-12-22", "2027-03-01")[0][1], "2027-03-01");
+  const h = V.vorratHtml([x], [], "2026-12-24"); assert.match(h, /1 bis 30\.12\.26/); assert.match(h, /2 bis 10\.1\.27/); assert.match(h, /Zuerst aufbrauchen/);
+});
+test("Was kann ich kochen: Vorhandenes, Fehlendes, Ablaufendes", () => {
+  const v = [["aaaa", "Spaghetti", 1, 500], ["bbbb", "Gehackte Tomaten", 1, 400], ["cccc", "Sahne", 1, 200, "2026-12-24"], ["dddd", "Haferflocken", 1, null]].map(([id, name, n, packung, mhd]) => V.vorratArtikel({ id, name, n, packung, mhd, einheit: "g" }));
+  const r = (id, name, ...z) => ({ id, name, portionen: 2, schritte: [], zutaten: z.map(([n, menge, einheit = "g"], i) => ({ id: "z" + i, name: n, menge, einheit })) });
+  const k = V.kochbar([r("1", "Curry", ["Reis", 200], ["Kokosmilch", 400], ["Hähnchen", 300]), r("2", "Pasta", ["Spaghetti", 200], ["Tomaten", 400], ["Salz", null, ""]), r("3", "Sahnepasta", ["Spaghetti", 200], ["Sahne", 200]), r("4", "Große Pasta", ["Spaghetti", 800], ["Tomaten", 400]), r("5", "Porridge", ["Haferflocken", 80], ["Milch", 300, "ml"])], v, H);
+  assert.deepEqual(k.map((x) => [x.rezept.name, x.fehlt.map((z) => [z.name, z.menge])]), [["Sahnepasta", []], ["Pasta", []], ["Große Pasta", [["Spaghetti", 300]]], ["Porridge", [["Milch", 300]]]]);
+  assert.equal(k[0].bald[0].name, "Sahne"); assert.deepEqual(k[3].unklar, ["Haferflocken"]); assert.equal(k[2].fehlt[0].teilweise, true);
+});
+
+test("Kassenbon: Import, Vorrat, Summenprüfung", () => {
+  const p = importPruefen(PROJEKTANWEISUNG, new Set(["id-eines-eintrags"]), "2026-01-31"); assert.equal(p.plan.belege[0].total, 5.52); assert.equal(p.plan.belege[0].posten[2].kategorie, "Pfand"); assert.deepEqual(p.hinweise, []); assert.deepEqual(p.plan.vorrat.filter((x) => x.bon).map((x) => [x.artikel.name, x.n, x.artikel.packung]), [["Rote Linsen", 2, 500], ["Naturjoghurt", 1, 500]]);
+  const r = importPruefen('{"kassenbon":[{"laden":"Aldi","total":"5,00","artikel":[{"name":"Milch","preis":"1,19"},{"name":"X"},{"name":"Leergut","preis":-0.5}]}]}', new Set(), H); assert.equal(r.fehler.length, 1); assert.match(r.hinweise[0], /4,31 € fehlen/); assert.equal(r.plan.belege[0].datum, H);
+  assert.equal(importPruefen('{"kassenbon":[{"laden":"Aldi","artikel":[]}]}', new Set(), H).ok, false);
+});
+test("Haushaltsbuch: Monat, Preise, günstigster, Abgleich mit der Liste", () => {
+  const b = (id, datum, laden, posten, total) => H2.belegSauber({ id, datum, laden, posten, total }), L = (preis, anzahl, packung) => ({ name: "Rote Linsen", preis, anzahl, packung, einheit: "g" });
+  const l = [b("aaaa", "2026-12-20", "Rewe", [L(3.38, 2, 500), { name: "Shampoo", preis: 2.5 }, { name: "Leergut", preis: -1 }]), b("bbbb", "2026-12-05", "Aldi", [L(2.49, 1, 1000)], 3), b("cccc", "2026-11-28", "Rewe", [{ name: "Einkauf", preis: 20 }]), b("dddd", "2026-11-03", "Rewe", [L(1.49, 1, 500)])];
+  const m = H2.monat(l, "2026-12"); assert.equal(m.total, 7.88); assert.deepEqual(m.kategorien, [["Vorrat", 5.87], ["Haushalt", 2.5], ["Pfand", -1], ["Nicht zugeordnet", 0.51]]); assert.deepEqual(m.laeden, [["Rewe", 4.88], ["Aldi", 3]]); assert.equal(H2.monat(l, "2026-11", 22).total, 1.49); assert.equal(H2.monatPlus("2026-01", -1), "2025-12");
+  const p = H2.preise(l); assert.deepEqual(p.map((x) => x.name), ["Rote Linsen", "Shampoo"]); assert.deepEqual(p[0].e.map((e) => [e.stueck, e.grund]), [[1.69, 3.38], [2.49, 2.49], [1.49, 2.98]]); assert.equal(H2.guenstigster(p[0]).laden, "Aldi"); assert.equal(H2.aenderung(p[0]), 36);
+  assert.equal(H2.letzterPreis("Linsen, rot", p).stueck, 1.69); assert.equal(H2.letzterPreis("Butter", p), null); assert.ok(H2.gekauft({ name: "Linsen" }, l)); assert.ok(!H2.gekauft({ name: "Milch" }, l)); assert.ok(H2.doppelt({ ...l[0], id: "zzzz" }, l)); assert.ok(!H2.doppelt(l[0], l));
+  assert.deepEqual(sicherungPruefen({ app: "kalorien-sicherung", eintraege: [], kv: [{ k: "budget", v: 300 }], belege: [l[0], { id: "x" }] }).belege, [l[0]]);
 });

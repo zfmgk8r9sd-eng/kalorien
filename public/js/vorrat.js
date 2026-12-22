@@ -6,14 +6,47 @@ const rund = (x) => Math.round(x * 100) / 100, zf = new Intl.NumberFormat("de-DE
 const plus = (d, n) => { const [y, m, t] = d.split("-").map(Number); return new Date(Date.UTC(y, m - 1, t + n)).toISOString().slice(0, 10); };
 const kurzDatum = (s) => { const [y, m, d] = s.split("-").map(Number); return `${d}.${m}.${String(y).slice(2)}`; };
 
-// n = Anzahl Packungen, packung = Inhalt einer Packung in g oder ml, min = Mindestbestand, v = Tage, an denen etwas verbraucht wurde
+// n = Anzahl Packungen, packung = Inhalt einer Packung in g oder ml, min = Mindestbestand, v = Tage, an denen etwas verbraucht wurde.
+// ch = Chargen: Packungen mit gleichem Datum, früheste zuerst, ohne Datum zuletzt. n und mhd ergeben sich daraus.
+const ordnen = (ch) => {
+  const m = new Map();
+  for (const c of ch) if (c.n > 0.004) m.set(c.mhd, rund((m.get(c.mhd) || 0) + c.n));
+  return [...m].map(([mhd, n]) => ({ n, mhd })).sort((a, b) => (a.mhd || "9").localeCompare(b.mhd || "9")).slice(0, 20);
+};
+const ausCh = (ch) => { const c = ordnen(ch); return { ch: c, n: Math.min(999, rund(c.reduce((a, x) => a + x.n, 0))), mhd: c[0]?.mhd || "" }; };
 export function vorratArtikel(x, jetzt = Date.now()) {
   const name = kurz(x?.name, 100), n = Number(x?.n), packung = Number(x?.packung), min = Number(x?.min);
   if (!name || !/^[a-z0-9]{4,12}$/.test(x.id)) return null;
-  return { id: x.id, name, code: /^\d{6,14}$/.test(x.code || "") ? x.code : "", n: n > 0 && n <= 999 ? rund(n) : 0, packung: packung > 0 && packung <= 50000 ? rund(packung) : null, einheit: ["g", "ml", "Stück"].includes(x.einheit) ? x.einheit : "g", kategorie: kategorieVon(kurz(x.kategorie, 40), name), mhd: datum(x.mhd), min: min > 0 && min <= 99 ? Math.round(min) : 0, laden: kurz(x.laden, 40), v: (Array.isArray(x.v) ? x.v : []).map(datum).filter(Boolean).slice(-40), weg: !!x.weg, t: Math.min(Number(x.t) || 0, jetzt) };
+  // Artikel ohne Chargen stammen aus älteren Versionen oder sind neu
+  const ch = Array.isArray(x.ch) ? x.ch.map((c) => ({ n: Number(c?.n) > 0 ? Math.min(999, Number(c.n)) : 0, mhd: datum(c?.mhd) })) : [{ n: n > 0 && n <= 999 ? n : 0, mhd: datum(x.mhd) }];
+  return { id: x.id, name, code: /^\d{6,14}$/.test(x.code || "") ? x.code : "", ...ausCh(ch), packung: packung > 0 && packung <= 50000 ? rund(packung) : null, einheit: ["g", "ml", "Stück"].includes(x.einheit) ? x.einheit : "g", kategorie: kategorieVon(kurz(x.kategorie, 40), name), min: min > 0 && min <= 99 ? Math.round(min) : 0, laden: kurz(x.laden, 40), v: (Array.isArray(x.v) ? x.v : []).map(datum).filter(Boolean).slice(-40), weg: !!x.weg, t: Math.min(Number(x.t) || 0, jetzt) };
 }
 export const vorratMergen = (a, b, jetzt) => mergen(a, b, jetzt, vorratArtikel);
-export const gebucht = (x, delta, heute, t = Date.now()) => ({ ...x, n: Math.max(0, rund(x.n + delta)), v: delta < 0 && x.n > 0 ? [...(x.v || []), heute].slice(-40) : x.v || [], ...(delta > 0 && x.n <= 0 ? { mhd: "" } : {}), t });
+const chargen = (x) => (Array.isArray(x.ch) ? x.ch : [{ n: x.n || 0, mhd: x.mhd || "" }]);
+// Einbuchen legt Packungen mit einem Datum dazu. Ausbuchen nimmt zuerst, was am frühesten abläuft,
+// oder gezielt die Packung mit dem Datum "mhd".
+export function gebucht(x, delta, heute, t = Date.now(), mhd = null) {
+  let ch = ordnen(chargen(x));
+  if (delta > 0) ch.push({ n: delta, mhd: mhd || "" });
+  else {
+    let rest = -delta; if (mhd !== null) ch = [...ch.filter((c) => c.mhd === mhd), ...ch.filter((c) => c.mhd !== mhd)];
+    ch = ch.map((c) => { const nimm = Math.min(c.n, rest); rest -= nimm; return { ...c, n: rund(c.n - nimm) }; });
+  }
+  return { ...x, ...ausCh(ch), v: delta < 0 && x.n > 0 ? [...(x.v || []), heute].slice(-40) : x.v || [], t };
+}
+// Eine oder mehrere Packungen bekommen ein anderes Datum
+export function umdatiert(x, von, nach, n = 1, t = Date.now()) {
+  const ch = ordnen(chargen(x)), c = ch.find((y) => y.mhd === von); if (!c) return x;
+  const m = Math.min(n, c.n); return { ...x, ...ausCh([...ch.filter((y) => y !== c), { n: c.n - m, mhd: von }, { n: m, mhd: nach }]), t };
+}
+export const mitChargen = (x, ch, t = Date.now()) => ({ ...x, ...ausCh(ch), t });
+export const kurzesDatum = (s) => kurzDatum(s);
+// Schnellauswahl nach dem Einbuchen
+export function datumWahl(heute, zuvor = "") {
+  const [y, m, d] = heute.split("-").map(Number), monat = (k) => { const e = new Date(Date.UTC(y, m - 1 + k + 1, 0)).getUTCDate(); return new Date(Date.UTC(y, m - 1 + k, Math.min(d, e))).toISOString().slice(0, 10); };
+  return [...(zuvor ? [[`Wie zuvor: ${kurzDatum(zuvor)}`, zuvor]] : []), ["3 Tage", plus(heute, 3)], ["1 Woche", plus(heute, 7)], ["2 Wochen", plus(heute, 14)], ["1 Monat", monat(1)], ["3 Monate", monat(3)], ["6 Monate", monat(6)], ["1 Jahr", monat(12)], ["2 Jahre", monat(24)]];
+}
+export const datumLeiste = (heute, zuvor0, gewaehlt = "", zuvor = zuvor0 === gewaehlt ? "" : zuvor0) => `<div class="datumwahl" role="group" aria-label="Haltbar bis"><label class="chip datum${gewaehlt ? " an" : ""}">${gewaehlt ? `bis ${kurzDatum(gewaehlt)}` : "Datum"}<input type="date" data-mhdfeld value="${esc(gewaehlt)}" aria-label="Haltbar bis"></label>${datumWahl(heute, zuvor).map(([t, d]) => `<button type="button" class="chip" data-mhd="${d}" aria-pressed="${d === gewaehlt}">${t}</button>`).join("")}</div>`;
 export const inhalt = (x) => (x.packung ? (x.packung >= 1000 && x.einheit !== "Stück" ? `${zf.format(x.packung / 1000)} ${x.einheit === "g" ? "kg" : "l"}` : `${zf.format(x.packung)} ${x.einheit}`) : "");
 export const verbraucht = (x, heute, tage = 60) => x.v.filter((d) => d >= plus(heute, -tage)).length;
 export const baldAb = (l, heute, tage = 7) => l.filter((x) => !x.weg && x.n > 0 && x.mhd && x.mhd <= plus(heute, tage)).sort((a, b) => a.mhd.localeCompare(b.mhd));
@@ -86,6 +119,21 @@ export function verbrauchFuer(zutaten, vorrat, faktor) {
   }
   return [...out].map(([id, n]) => ({ id, n }));
 }
+// Was lässt sich mit dem Vorrat kochen? Salz, Pfeffer und Wasser gelten als vorhanden.
+const IMMER = /^(etwas )?(salz|pfeffer|salz und pfeffer|wasser|leitungswasser|eiswürfel)\b/i;
+export function kochbar(rezepte, vorrat, heute) {
+  return rezepte.map((r) => {
+    const fehlt = [], unklar = [], bald = new Map(); let da = 0;
+    for (const z of r.zutaten) {
+      if (IMMER.test(z.name.trim())) continue;
+      const d = deckung(z, vorrat);
+      for (const x of d.da) if (x.mhd && x.mhd <= plus(heute, 7)) bald.set(x.id, x);
+      if (d.reicht) da++; else if (d.unklar) unklar.push(z.name); else fehlt.push({ ...z, menge: d.rest, teilweise: d.da.length > 0 });
+    }
+    return { rezept: r, da, fehlt, unklar, bald: [...bald.values()].sort((a, b) => a.mhd.localeCompare(b.mhd)) };
+  }).filter((x) => x.da + x.unklar.length > 0 || !x.fehlt.length)
+    .sort((a, b) => a.fehlt.length - b.fehlt.length || b.bald.length - a.bald.length || (a.bald[0]?.mhd || "9").localeCompare(b.bald[0]?.mhd || "9") || a.rezept.name.localeCompare(b.rezept.name, "de"));
+}
 // Gekaufte Artikel in den Vorrat räumen. Haushaltsartikel ebenso, alles was im Wagen liegt.
 export function einraeumen(liste, vorrat, neueId, t = Date.now()) {
   const v = new Map(vorrat.map((x) => [x.id, x])), neu = new Set();
@@ -100,7 +148,8 @@ export function einraeumen(liste, vorrat, neueId, t = Date.now()) {
 
 /* ---------- Anzeige ---------- */
 const zeile = (x, heute, liste) => {
-  const ab = x.mhd && x.n > 0 ? `<span class="${x.mhd <= plus(heute, 7) ? "bald" : ""}">${x.mhd < heute ? "abgelaufen am" : "haltbar bis"} ${kurzDatum(x.mhd)}</span>` : "";
+  const mit = x.n > 0 ? x.ch.filter((c) => c.mhd) : [], eins = mit.length === 1 && x.ch.length === 1;
+  const ab = mit.slice(0, 3).map((c) => `<span class="${c.mhd <= plus(heute, 7) ? "bald" : ""}">${eins ? "" : `${zf.format(c.n)} `}${c.mhd < heute ? "abgelaufen am" : eins ? "haltbar bis" : "bis"} ${kurzDatum(c.mhd)}</span>`).join(", ") + (mit.length > 3 ? " …" : "");
   const info = [inhalt(x) && esc(inhalt(x)), ab, x.min && x.n < x.min ? "unter Mindestbestand" : ""].filter(Boolean).join(", ");
   return `<li class="vorrat"><button data-vorrat="${esc(x.id)}"><span><span class="name">${esc(x.name)}</span>${info ? `<small>${info}</small>` : ""}</span></button>${x.n > 0 ? `<div class="stepper klein"><button data-vorratbuchen="${esc(x.id)}" data-d="-1" aria-label="${esc(x.name)}: eine Packung ausbuchen">−</button><b>${zf.format(x.n)}</b><button data-vorratbuchen="${esc(x.id)}" data-d="1" aria-label="${esc(x.name)}: eine Packung einbuchen">+</button></div>` : aufListe(x, liste) ? '<span class="leise klein">auf der Liste</span>' : `<button class="chip" data-vorratkaufen="${esc(x.id)}">Auf die Liste</button>`}</li>`;
 };

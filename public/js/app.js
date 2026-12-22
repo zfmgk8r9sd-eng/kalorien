@@ -5,11 +5,12 @@ import { gewichtDiagramm, kalorienDiagramm, ring } from "./diagramm.js";
 import { koerperSauber, MASSE, mass, massOk, massWert, messreihe } from "./koerper.js";
 import * as B from "./bewegung.js";
 import * as Kochen from "./kochen.js";
-import { ANWEISUNG_VERSION, ausOFF, einkaufAnfrage, exportFuerClaude, fingerabdruck, importPruefen, KCAL_MIN, mahlzeitNachUhr, MAKROS, NUR_GERAET, sicherungPruefen, planNaehr, vorratAnfrage, portion, PROJEKTANWEISUNG, rezeptZu, zutatenAusPlan, summe, zieleAm, zusammenfassung } from "./logik.js";
+import { ANWEISUNG_VERSION, ausgabenAnfrage, ausOFF, einkaufAnfrage, exportFuerClaude, fingerabdruck, importPruefen, KCAL_MIN, mahlzeitNachUhr, MAKROS, NUR_GERAET, sicherungPruefen, planNaehr, kochAnfrage, vorratAnfrage, portion, PROJEKTANWEISUNG, rezeptZu, zutatenAusPlan, summe, zieleAm, zusammenfassung } from "./logik.js";
 import { kalender as kalenderDatei } from "./ics.js";
 import { euro, ladenWahl, listeHtml, listeText, mergen } from "./liste.js";
-import { aufListe, baldAb, deckung, einraeumen, gebucht, inhalt, nachkauf, vorratLesen, verbrauchFuer, vorratArtikel, vorratHtml, vorratMergen } from "./vorrat.js";
+import { aufListe, baldAb, deckung, einraeumen, gebucht, datumLeiste, inhalt, kochbar, kurzesDatum, mitChargen, nachkauf, umdatiert, vorratLesen, verbrauchFuer, vorratArtikel, vorratHtml, vorratMergen } from "./vorrat.js";
 import { neuesPaar, oeffnen as siegelOeffnen } from "./siegel.js";
+import { aenderung, belegSauber, doppelt as bonDoppelt, gekauft, guenstigster, letzterPreis, monat, monatPlus, preise } from "./haushalt.js";
 import * as Tresor from "./tresor.js";
 import * as Teilen from "./teilen.js";
 import * as Server from "./server.js";
@@ -18,12 +19,12 @@ import { mengeText, portionenText, rezeptEintrag, rezeptFuerClaude, schrittTeile
 import { ausBild, kameraStarten, normal, pruefziffer } from "./scan.js";
 import { datumText, esc, MAHLZEITEN, mahlzeitName, n0, n1, neueId, plusTage, tag, tagName, eingabe, feldwert } from "./util.js";
 
-const VERSION = "1.8.1";
+const VERSION = "2.0.0";
 const $ = (s, w = document) => w.querySelector(s);
 const ansicht = $("#ansicht"), tabs = $("#tabs"), blatt = $("#blatt"), kamera = $("#kamera");
 
-const D = { eintraege: [], tage: [], produkte: [], rezepte: [], plan: [], liste: [], vorrat: [], vorlagen: [], sicherung: null, briefkasten: null, post: [], laeden: null, listeTeil: null, kalender: null, besitzer: null, anweisung: null, ziele: [], notiz: null, letzterImport: null, importe: [], push: null };
-const S = { tab: "heute", datum: tag(), heute: tag(), zeitraum: 7, gewaehlt: null, exportTage: 1, mahlzeit: null, wahl: null, plan: null, cam: null, rezept: null, portionen: 2, kueche: "plan", mass: "gewicht" };
+const D = { eintraege: [], tage: [], produkte: [], rezepte: [], plan: [], liste: [], vorrat: [], vorlagen: [], belege: [], budget: null, sicherung: null, briefkasten: null, post: [], laeden: null, listeTeil: null, kalender: null, besitzer: null, anweisung: null, ziele: [], notiz: null, letzterImport: null, importe: [], push: null };
+const S = { tab: "heute", datum: tag(), heute: tag(), zeitraum: 7, gewaehlt: null, exportTage: 1, mahlzeit: null, wahl: null, plan: null, cam: null, rezept: null, vonPlan: null, portionen: 2, kueche: "plan", mass: "gewicht", sicht: "essen", monat: tag().slice(0, 7) };
 
 const I = {
   heute: '<circle cx="12" cy="12" r="8.5" opacity=".35"/><path d="M12 3.5a8.5 8.5 0 1 1-8.1 5.9"/>', verlauf: '<path d="M5.5 19v-6M12 19V5M18.5 19v-9" stroke-width="3.4"/>',
@@ -38,10 +39,11 @@ const icon = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${I[n
 
 /* ---------- Daten ---------- */
 async function laden() {
-  [D.eintraege, D.tage, D.produkte, D.rezepte, D.plan, D.liste, D.vorrat, D.vorlagen] = await Promise.all(["eintraege", "tage", "produkte", "rezepte", "plan", "liste", "vorrat", "vorlagen"].map(DB.alle));
-  [D.ziele, D.notiz, D.letzterImport, D.importe, D.push, D.anweisung, D.laeden, D.listeTeil, D.kalender, D.besitzer, D.vorratAbzug, D.sicherung, D.briefkasten] = await Promise.all(["ziele", "notiz", "letzterImport", "importe", "push", "anweisung", "laeden", "liste", "kalender", "besitzer", "vorratAbzug", "sicherung", "briefkasten"].map(DB.kv));
+  [D.eintraege, D.tage, D.produkte, D.rezepte, D.plan, D.liste, D.vorrat, D.vorlagen, D.belege] = await Promise.all(["eintraege", "tage", "produkte", "rezepte", "plan", "liste", "vorrat", "vorlagen", "belege"].map(DB.alle));
+  [D.ziele, D.notiz, D.letzterImport, D.importe, D.push, D.anweisung, D.laeden, D.listeTeil, D.kalender, D.besitzer, D.vorratAbzug, D.sicherung, D.briefkasten, D.budget] = await Promise.all(["ziele", "notiz", "letzterImport", "importe", "push", "anweisung", "laeden", "liste", "kalender", "besitzer", "vorratAbzug", "sicherung", "briefkasten", "budget"].map(DB.kv));
   D.ziele ??= []; D.importe ??= [];
   if (D.laeden) D.laeden.laeden = D.laeden.laeden.filter((l) => !["Migros", "Coop", "Denner", "Volg"].includes(l)); // Auswahl aus älteren Versionen
+  D.preise = preise(D.belege);
   D.rezepte.sort((a, b) => a.name.localeCompare(b.name, "de"));
 }
 async function sichern(aenderungen) {
@@ -101,14 +103,16 @@ function heuteHtml() {
     <ul class="liste">${l.length || d > tag() ? "" : gesternZeile(k, d)}${D.plan.filter((p) => p.datum === d && p.mahlzeit === k && !p.gegessen).map((p) => `<li><button data-tun="planOeffnen" data-id="${esc(p.id)}"><span><span class="name">${esc(p.name)}</span><small>Geplant${p.zeit ? ` um ${p.zeit}` : ""}. Tippe zum Eintragen oder Kochen.</small></span><span class="wert leise">${planNaehr(p, D.rezepte) ? n0(planNaehr(p, D.rezepte).kcal) : ""}</span></button></li>`).join("")}${l.map((e) => `<li><button data-tun="bearbeiten" data-id="${esc(e.id)}"><span><span class="name">${esc(e.name)}</span>${e.offen ? "<small>Wird geladen, sobald du online bist. Tippe, um selbst Werte einzugeben.</small>" : e.menge ? `<small>${esc(e.menge)}</small>` : ""}</span><span class="wert">${e.offen ? "offen" : n0(e.kcal)}</span></button></li>`).join("")}</ul></section>`; }).join("")}`;
 }
 
+const verlaufKopf = () => `<header class="kopf schlicht"><h1>Verlauf</h1></header><div class="segment">${[["essen", "Ernährung"], ["geld", "Ausgaben"]].map(([k, n]) => `<button data-tun="sicht" data-s="${k}" aria-pressed="${S.sicht === k}">${n}</button>`).join("")}</div>`;
 function verlaufHtml() {
+  if (S.sicht === "geld") return ausgabenHtml();
   const h = tag(), { svg, daten } = kalorienDiagramm({ tage: S.zeitraum, heute: h, eintraege: D.eintraege, ziele: D.ziele, gewaehlt: S.gewaehlt });
   const voll = daten.filter((x) => !x.leer), schnitt = voll.length ? voll.reduce((a, x) => a + x.kcal, 0) / voll.length : 0;
   const ab = plusTage(h, -179), da = MASSE.filter(([k]) => messreihe(D.tage, k, ab).length), wahl = da.some(([k]) => k === S.mass) ? S.mass : da[0]?.[0] || "gewicht";
   const [, mn, me] = mass(wahl), g = messreihe(D.tage, wahl, ab);
   const w = S.gewaehlt && daten.find((x) => x.d === S.gewaehlt);
   const diff = g.length > 1 ? g.at(-1).kg - g[0].kg : 0;
-  return `<header class="kopf schlicht"><h1>Verlauf</h1></header>
+  return `${verlaufKopf()}
   <div class="segment">${[7, 30].map((n) => `<button data-tun="zeitraum" data-n="${n}" aria-pressed="${S.zeitraum === n}">${n} Tage</button>`).join("")}</div>
   <section><h2>${voll.length ? `Im Schnitt ${n0(schnitt)} kcal pro Tag` : "Noch keine Einträge in diesem Zeitraum"}</h2>
     <p class="leise klein">${voll.length ? `Gerechnet an ${voll.length} ${voll.length === 1 ? "Tag" : "Tagen"} mit Einträgen. Tippe auf einen Tag für Details.` : "Sobald du etwas einträgst, siehst du hier deine Tage im Vergleich."}</p>
@@ -120,6 +124,42 @@ function verlaufHtml() {
       ${da.length > 1 ? `<div class="chips" style="margin-top:.75rem" role="group" aria-label="Messwert">${da.map(([k, n]) => `<button class="chip" data-tun="mass" data-mass="${k}" aria-pressed="${k === wahl}">${n}</button>`).join("")}</div>` : ""}
       ${gewichtDiagramm(g, wahl === "gewicht" ? zieleAm(D.ziele, h).gewicht_kg : null, mn, me)}
       <details><summary>Alle Werte ${icon("rechts")}</summary><table class="tabelle"><tbody>${[...g].reverse().slice(0, 60).map((x) => `<tr><th scope="row">${datumText(x.datum, { day: "numeric", month: "long" })}</th><td>${n1(x.kg)} ${me}</td></tr>`).join("")}</tbody></table></details>` : '<p class="leise klein">Trage Gewicht, Körperfett und Umfänge auf der Seite „Heute“ ein.</p>'}</section>`;
+}
+
+/* ---------- Haushaltsbuch ---------- */
+const monatName = (jm) => new Intl.DateTimeFormat("de-DE", { month: "long", year: "numeric" }).format(new Date(`${jm}-15T12:00:00`));
+const preisHinweis = (x) => { const p = letzterPreis(x.name, D.preise); return p ? `Zuletzt ${euro(p.stueck)}${p.packung ? ` für ${p.packung} ${p.einheit}` : ""} bei ${p.laden}` : ""; };
+const grundText = (e) => (e.grund === null ? "" : e.einheit === "Stück" ? `${euro(e.grund)} pro Stück` : `${euro(e.grund)} pro ${e.einheit === "ml" ? "Liter" : "kg"}`);
+const postenListe = (b) => `<ul class="liste">${b.posten.map((p) => `<li class="zeile"><span>${esc(p.name)}<small>${esc([p.anzahl !== 1 && `${n1(p.anzahl)} ×`, p.packung && `${n1(p.packung)} ${p.einheit}`].filter(Boolean).join(" ") || p.kategorie)}</small></span><span class="wert">${euro(p.preis)}</span></li>`).join("")}</ul>`;
+const balkenListe = (l, total) => `<ul class="saeulen">${l.map(([k, v]) => `<li><span>${esc(k)}</span><span class="zahl">${euro(v)}</span><div class="spur"><i style="width:${Math.max(0, Math.min(100, total > 0 ? (v / total) * 100 : 0))}%"></i></div></li>`).join("")}</ul>`;
+function ausgabenHtml() {
+  const jm = S.monat, akt = tag().slice(0, 7), m = monat(D.belege, jm), vj = monatPlus(jm, -1), v = monat(D.belege, vj, jm === akt ? Number(tag().slice(8)) : 31), diff = Math.round((m.total - v.total) * 100) / 100, rest = D.budget ? D.budget - m.total : 0;
+  const teuer = D.preise.filter((x) => aenderung(x)).sort((a, b) => b.e[0].datum.localeCompare(a.e[0].datum)).slice(0, 5);
+  return `${verlaufKopf()}
+  <section><div class="monat"><button class="pfeil" data-tun="monat" data-n="-1" aria-label="Vorheriger Monat">${icon("links")}</button><h2>${monatName(jm)}</h2><button class="pfeil" data-tun="monat" data-n="1" aria-label="Nächster Monat" ${jm >= akt ? "disabled" : ""}>${icon("rechts")}</button></div>
+    <p class="geld">${euro(m.total)}</p>
+    ${v.belege.length && m.belege.length ? `<p class="leise klein mitte">${Math.abs(diff) < 0.005 ? "Gleich viel wie" : `${euro(Math.abs(diff))} ${diff > 0 ? "mehr" : "weniger"} als`} im ${monatName(vj).split(" ")[0]}${jm === akt ? " bis zum gleichen Tag" : ""}</p>` : ""}
+    ${D.budget ? `<div class="spur budget"><i class="${rest < 0 ? "rot" : rest < D.budget * 0.1 ? "gelb" : "gruen"}" style="width:${Math.min(100, (m.total / D.budget) * 100)}%"></i></div><p class="leise klein mitte">${rest >= 0 ? `Noch ${euro(rest)} von ${euro(D.budget)}` : `${euro(-rest)} über dem Budget von ${euro(D.budget)}`}</p>` : ""}
+    <button class="knopf text" data-tun="budget">${D.budget ? "Budget ändern" : "Monatsbudget festlegen"}</button></section>
+  ${m.belege.length ? `<section><h2>Wofür</h2>${balkenListe(m.kategorien, m.total)}</section>${m.laeden.length > 1 ? `<section><h2>Wo</h2>${balkenListe(m.laeden, m.total)}</section>` : ""}
+  <section class="mahlzeit"><header><h2>Einkäufe</h2></header><ul class="liste">${m.belege.map((b) => `<li><button data-tun="beleg" data-id="${esc(b.id)}"><span><span class="name">${esc(b.laden)}</span><small>${datumText(b.datum, { weekday: "short", day: "numeric", month: "long" })}, ${b.posten.length} ${b.posten.length === 1 ? "Zeile" : "Zeilen"}</small></span><span class="wert">${euro(b.total)}</span></button></li>`).join("")}</ul></section>` : `<p>${D.belege.length ? "In diesem Monat ist noch nichts erfasst." : "Fotografiere einen Kassenzettel und schick ihn Claude in deinem Projekt. Du bestätigst hier, und Ausgaben, Preise, Vorrat und Einkaufsliste sind auf dem neuesten Stand."}</p>`}
+  ${teuer.length ? `<section class="mahlzeit"><header><h2>Preise zuletzt</h2></header><ul class="liste">${teuer.map(preisZeile).join("")}</ul></section>` : ""}
+  <div class="stapel">${D.preise.length ? '<button class="knopf zweit" data-tun="allePreise">Alle Preise ansehen</button>' : ""}<button class="knopf zweit" data-tun="ausgabeNeu">Ausgabe von Hand eintragen</button><button class="knopf zweit" data-tun="einfuegen">Kassenzettel von Claude einfügen</button>${m.belege.length ? '<button class="knopf text" data-tun="ausgabenFragen">Claude nach Spartipps fragen</button>' : ""}</div>`;
+}
+const preisZeile = (x) => { const a = aenderung(x), e = x.e[0]; return `<li><button data-tun="preis" data-name="${esc(x.name)}"><span><span class="name">${esc(x.name)}</span><small>${esc(e.laden)}, ${datumText(e.datum, { day: "numeric", month: "long" })}</small></span><span class="wert">${euro(e.stueck)}${a ? `<small class="${a > 0 ? "teurer" : "billiger"}">${a > 0 ? "+" : "−"}${Math.abs(a)} %</small>` : ""}</span></button></li>`; };
+function preisBlatt(x) {
+  const g = guenstigster(x);
+  oeffne(x.name, `<div class="rechnung"><span class="leise">Am günstigsten</span><b class="zahl">${euro(g.art === "grund" ? g.grund : g.stueck)}</b><span class="leise klein" style="flex-basis:100%">${g.art === "grund" ? (g.einheit === "Stück" ? "pro Stück" : `pro ${g.einheit === "ml" ? "Liter" : "kg"}`) : "pro Packung"}, ${esc(g.laden)} am ${datumText(g.datum, { day: "numeric", month: "long", year: "numeric" })}</span></div>
+    <ul class="liste">${x.e.map((e) => `<li class="zeile"><span>${esc(e.laden)}<small>${datumText(e.datum, { day: "numeric", month: "long", year: "numeric" })}${e.packung ? `, ${n1(e.packung)} ${e.einheit}` : ""}</small></span><span class="wert">${euro(e.stueck)}${grundText(e) ? `<small>${grundText(e)}</small>` : ""}</span></li>`).join("")}</ul>`);
+}
+function allePreiseBlatt() {
+  oeffne("Preise", `<input id="psuche" type="search" placeholder="Artikel suchen" aria-label="Artikel suchen" autocomplete="off"><div id="pliste"></div>`);
+  const malen = () => { const q = falten($("#psuche").value.trim()), l = D.preise.filter((x) => falten(x.name).includes(q)); $("#pliste").innerHTML = l.length ? `<ul class="liste" style="margin:0">${l.slice(0, 100).map(preisZeile).join("")}</ul>` : '<p class="leise">Nichts gefunden.</p>'; };
+  $("#psuche").addEventListener("input", malen); malen();
+}
+function belegBlatt(b) {
+  S.wahl = { beleg: b };
+  oeffne(`${b.laden}, ${euro(b.total)}`, `<p class="leise">${datumText(b.datum)}</p>${postenListe(b)}<button class="knopf text" data-tun="belegWeg">Einkauf löschen</button>`);
 }
 
 function coachHtml() {
@@ -172,7 +212,7 @@ const MZ_REIHE = (p) => ["fruehstueck", "mittag", "snack", "abend"].indexOf(p.ma
 function einkaufHtml() {
   const da = D.liste.filter((x) => !x.weg), offen = da.filter((x) => !x.ok), la = D.laeden?.laeden || [];
   return `${kuecheKopf()}<form data-form="artikel" class="neuartikel"><input name="name" aria-label="Neuer Artikel" placeholder="Artikel hinzufügen" maxlength="100" autocomplete="off" enterkeyhint="done"><button class="chip">Dazu</button>${ladenWahl([...new Set([...la, ...offen.map((x) => x.laden).filter(Boolean)])], S.laden)}</form>
-  <div id="einkauf">${listeHtml(D.liste, tag())}</div>
+  <div id="einkauf">${listeHtml(D.liste, tag(), preisHinweis)}</div>
   ${da.length ? "" : '<p style="margin-top:1rem">Die Liste ist leer. Claude kann sie aus deinem Essensplan erstellen und dabei die Aktionen dieser Woche suchen.</p>'}
   <div class="stapel" style="margin-top:1.5rem">${offen.length ? `<button class="knopf" data-tun="listeTeilen">${D.listeTeil ? "Geteilte Liste verwalten" : "Liste teilen"}</button>` : ""}
     <button class="knopf ${offen.length ? "zweit" : ""}" data-tun="einkaufAnfragen">Anfrage für Claude kopieren</button><button class="knopf zweit" data-tun="einfuegen">Liste von Claude einfügen</button>
@@ -190,7 +230,7 @@ async function listeSync() {
     if (l.length || v.length) {
       await DB.schreiben([...l.map((x) => ["liste", "put", x]), ...v.map((x) => ["vorrat", "put", x])]);
       [D.liste, D.vorrat] = await Promise.all([DB.alle("liste"), DB.alle("vorrat")]);
-      if (S.tab === "einkauf") { const pos = B.messen(ansicht); $("#einkauf").innerHTML = listeHtml(D.liste, tag()); B.gleiten(ansicht, pos); }
+      if (S.tab === "einkauf") { const pos = B.messen(ansicht); $("#einkauf").innerHTML = listeHtml(D.liste, tag(), preisHinweis); B.gleiten(ansicht, pos); }
       if (S.tab === "vorrat") vorratMalen();
     }
   } catch (e) { if (e.status === 404) { await DB.kvSetzen("liste", null); D.listeTeil = null; } } finally { syncLaeuft = false; }
@@ -203,7 +243,7 @@ const listeAendern = (id, neu) => sichern([["liste", "put", { ...D.liste.find((x
 function planBlatt(p) {
   const r = rezeptZu(p, D.rezepte), n = planNaehr(p, D.rezepte); S.wahl = { plan: p };
   oeffne(p.name, `<p class="leise">${mahlzeitName(p.mahlzeit)}, ${tagName(p.datum)}${p.zeit ? `, ${p.zeit}` : ""}${n ? `. ${n0(n.kcal)} kcal für dich` : ""}</p>${p.notiz ? `<p>${esc(p.notiz)}</p>` : ""}
-    <div class="stapel">${p.gegessen ? "" : '<button class="knopf" data-tun="planEintragen">Gegessen, ins Tagebuch eintragen</button>'}${r ? `<button class="knopf zweit" data-tun="planKochen">Kochmodus starten</button>` : ""}<button class="knopf text" data-tun="planWeg">Aus dem Plan löschen</button></div>`);
+    <div class="stapel">${p.gegessen ? "" : '<button class="knopf" data-tun="planEintragen">Gegessen, ins Tagebuch eintragen</button>'}${r ? `<button class="knopf zweit" data-tun="planRezept">Rezept ansehen</button><button class="knopf zweit" data-tun="planKochen">Kochmodus starten</button>` : ""}<button class="knopf text" data-tun="planWeg">Aus dem Plan löschen</button></div>`);
 }
 function kalenderBlatt() {
   oeffne(D.kalender ? "Kalender" : "In den Kalender übernehmen", D.kalender
@@ -338,30 +378,47 @@ function vorratSeite() {
   <form data-form="vorratNeu" class="neuartikel"><input name="name" aria-label="Neuer Vorrat" placeholder="Ohne Barcode, z. B. 2 × Reis 1 kg" maxlength="100" autocomplete="off" enterkeyhint="done"><button class="chip">Dazu</button>${da.length > 12 ? `<input type="search" id="vsuche" style="grid-column:1/-1" placeholder="Im Vorrat suchen" aria-label="Im Vorrat suchen" value="${esc(S.vsuche || "")}">` : ""}</form>
   <div id="einkauf">${vorratHtml(D.vorrat, D.liste, tag(), S.vsuche)}</div>
   ${da.length ? "" : '<p>Scanne, was du zu Hause hast. Rezepte und Einkaufsliste berücksichtigen dann deinen Vorrat.</p>'}
-  <div class="stapel">${da.length ? '<button class="knopf zweit" data-tun="vorratAnfragen">Claude nach Vorschlägen fragen</button>' : ""}<button class="knopf zweit" data-tun="einfuegen">Vorrat von Claude einfügen</button>${D.listeTeil?.pin ? "" : '<button class="knopf text" data-tun="listeTeilen">Mit Einkaufsliste teilen</button>'}</div>`;
+  <div class="stapel">${da.length ? '<button class="knopf" data-tun="kochIdeen">Was kann ich kochen?</button><button class="knopf zweit" data-tun="vorratAnfragen">Claude nach Vorschlägen fragen</button>' : ""}<button class="knopf zweit" data-tun="einfuegen">Vorrat von Claude einfügen</button>${D.listeTeil?.pin ? "" : '<button class="knopf text" data-tun="listeTeilen">Mit Einkaufsliste teilen</button>'}</div>`;
 }
 const vorratMalen = () => { const e = $("#einkauf"), pos = B.messen(ansicht); if (e) e.innerHTML = vorratHtml(D.vorrat, D.liste, tag(), S.vsuche); B.gleiten(ansicht, pos); };
 document.addEventListener("input", (e) => { if (e.target.id === "vsuche") { S.vsuche = e.target.value; vorratMalen(); } });
 // Fällt der Bestand unter den Mindestbestand, kommt der Artikel von selbst auf die Einkaufsliste
 const unterMindest = (x) => (x.min && x.n < x.min && !aufListe(x, D.liste) ? mergen([{ id: neueId(), ...nachkauf(x), t: Date.now() }], []).map((y) => ["liste", "put", y]) : []);
-const vorratAenderung = (x, d) => { const y = vorratArtikel(gebucht(x, d, tag())); return [["vorrat", "put", y], ...(d < 0 ? unterMindest(y) : [])]; };
+const vorratAenderung = (x, d, mhd = null) => { const y = vorratArtikel(gebucht(x, d, tag(), Date.now(), mhd)); return [["vorrat", "put", y], ...(d < 0 ? unterMindest(y) : [])]; };
+let zuletztPlus = null;
 async function vorratBuchen(x, d) {
-  const ae = vorratAenderung(x, d), y = scrollY, n = ae[0][2].n; await sichern(ae); scrollTo(0, y);
-  if (ae.length > 1) melde(`${x.name} ist knapp und steht jetzt auf der Einkaufsliste`);
-  else if (d < 0 && n <= 0) melde(`${x.name} ist aufgebraucht`, aufListe(x, D.liste) ? "" : "Auf die Liste", () => vorratKaufen(D.vorrat.find((z) => z.id === x.id)));
+  // Ein Minus kurz nach einem Plus nimmt genau diese Packung zurück, sonst geht die älteste zuerst
+  const zurueck = d < 0 && zuletztPlus?.id === x.id && Date.now() - zuletztPlus.zeit < 8000 ? zuletztPlus.mhd : null;
+  const ae = vorratAenderung(x, d, zurueck), y = scrollY, neu = ae[0][2], n = neu.n;
+  zuletztPlus = d > 0 ? { id: x.id, mhd: "", zeit: Date.now() } : null;
+  await sichern(ae); scrollTo(0, y);
+  if (d > 0) melde(`${x.name} eingebucht`, "Haltbarkeit", () => datumBlatt([[x.id, 1]]));
+  else if (ae.length > 1) melde(`${x.name} ist knapp und steht jetzt auf der Einkaufsliste`);
+  else if (n <= 0) melde(`${x.name} ist aufgebraucht`, aufListe(x, D.liste) ? "" : "Auf die Liste", () => vorratKaufen(D.vorrat.find((z) => z.id === x.id)));
+  else if (x.ch.length > 1 && zurueck === null) melde(x.mhd ? `Nimm die Packung bis ${kurzesDatum(x.mhd)}` : `${x.name} ausgebucht`);
+}
+// Fragt für frisch Eingebuchtes nach dem Datum. Jede Zeile lässt sich überspringen.
+function datumBlatt(l) {
+  S.datumFuer = l.map(([id, n]) => ({ id, n, mhd: "" }));
+  const zeilen = S.datumFuer.map((e, i) => { const x = D.vorrat.find((y) => y.id === e.id); return `<section class="datumzeile" data-i="${i}"><p><b>${esc(x.name)}</b>${e.n !== 1 ? ` <span class="leise">${n1(e.n)} Packungen</span>` : ""}</p><div class="dl">${datumLeiste(tag(), "")}</div></section>`; }).join("");
+  oeffne("Haltbar bis", `<p class="leise klein">Lass aus, was kein Datum braucht. Haben Packungen verschiedene Daten, tippe später im Vorrat auf den Artikel.</p>${zeilen}<button class="knopf" data-tun="datumSpeichern">Speichern</button>`);
 }
 async function vorratKaufen(x) { const y = scrollY; if (!aufListe(x, D.liste)) await sichern(mergen([{ id: neueId(), ...nachkauf(x), t: Date.now() }], []).map((z) => ["liste", "put", z])); scrollTo(0, y); melde(`${x.name} steht auf der Einkaufsliste`); }
 const zutatenDazu = (z) => sichern(mergen(z.map((x) => ({ ...x, id: neueId(), t: Date.now() })), []).map((x) => ["liste", "put", x]));
 async function einraeumenJetzt() {
   const altL = D.liste.filter((x) => x.ok && !x.weg), r = einraeumen(D.liste, D.vorrat, neueId), alt = r.vorrat.map((x) => D.vorrat.find((y) => y.id === x.id) || { ...x, weg: true });
+  D.vorratVorher = new Map(D.vorrat.filter((x) => !x.weg).map((x) => [x.id, x.n]));
   await sichern([...r.vorrat.map((x) => ["vorrat", "put", x]), ...r.liste.map((x) => ["liste", "put", x])]);
-  melde(`${altL.length} Artikel im Vorrat`, "Rückgängig", () => sichern([...alt.map((x) => ["vorrat", "put", { ...x, t: Date.now() }]), ...altL.map((x) => ["liste", "put", { ...x, t: Date.now() }])]));
+  const essbar = r.vorrat.filter((x) => x.kategorie !== "Haushalt").map((x) => [x.id, x.n - (D.vorratVorher?.get(x.id) || 0)]);
+  if (essbar.length) melde(`${altL.length} Artikel im Vorrat`, "Haltbarkeit eintragen", () => datumBlatt(essbar)); else melde(`${altL.length} Artikel im Vorrat`, "Rückgängig", () => sichern([...alt.map((x) => ["vorrat", "put", { ...x, t: Date.now() }]), ...altL.map((x) => ["liste", "put", { ...x, t: Date.now() }])]));
 }
+let chNr = 0;
+const chargeZeile = (c) => { const id = "ch" + chNr++; return `<div class="gitter charge"><div class="feld"><label for="${id}">Packungen</label>${stepper(id, c.n)}</div><label class="feld">Haltbar bis<input type="date" value="${esc(c.mhd || "")}"></label></div>`; };
 function vorratBlatt(x, danach) {
   S.wahl = { vorrat: x, danach }; const neu = !x.name, la = [...new Set([...(D.laeden?.laeden || []), x.laden].filter(Boolean))];
   oeffne(neu ? "Neues Produkt" : x.name, `<form data-form="vorrat" class="stapel" style="gap:1rem">${neu ? `<p class="leise">Diesen Barcode kennt niemand. Benenne ihn einmal, danach erkennt ihn die App.</p>` : ""}
     <label class="feld">Name<input name="name" required maxlength="100" autocomplete="off" value="${esc(x.name)}"></label>
-    <div class="gitter"><div class="feld"><label for="vn">Packungen</label>${stepper("vn", x.n)}</div><label class="feld">Haltbar bis<input type="date" name="mhd" value="${esc(x.mhd || "")}"></label></div>
+    <div class="stapel" id="chargen">${(x.ch?.length ? x.ch : [{ n: x.n || 0, mhd: "" }]).map(chargeZeile).join("")}</div><button type="button" class="knopf text" style="margin-top:-.5rem" data-tun="chargeDazu">Packungen mit anderem Datum</button>
     <div class="gitter"><label class="feld">Inhalt einer Packung<input name="packung" type="text" inputmode="decimal" autocomplete="off" value="${feldwert(x.packung)}"></label><label class="feld">Einheit<select name="einheit">${["g", "ml", "Stück"].map((e) => `<option ${e === x.einheit ? "selected" : ""}>${e}</option>`).join("")}</select></label></div>
     <div class="gitter"><label class="feld">Mindestbestand<input name="min" type="text" inputmode="numeric" autocomplete="off" placeholder="keiner" value="${x.min || ""}"></label><label class="feld">Einkaufen bei<select name="laden"><option value="">Egal wo</option>${la.map((l) => `<option ${l === x.laden ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label></div>
     <label class="feld">Kategorie<select name="kategorie"><option value="">Automatisch</option>${[...new Set(["Obst und Gemüse", "Brot und Backwaren", "Fleisch und Fisch", "Milchprodukte und Eier", "Vorrat", "Tiefkühl", "Getränke", "Haushalt", "Sonstiges", x.kategorie].filter(Boolean))].map((k) => `<option ${k === x.kategorie ? "selected" : ""}>${esc(k)}</option>`).join("")}</select></label>
@@ -387,16 +444,28 @@ async function vorratScan(code) {
       const neu = { id: neueId(), code, name: name ? (p?.marke ? `${name} (${p.marke})` : name) : "", n: 1, packung: p?.packung, einheit: p?.einheit || "g", t: Date.now() };
       if (!name) { const m = S.scanModus, offen = kamera.open; kameraZu(); return vorratBlatt({ ...neu, min: 0, v: [], kategorie: "", laden: "" }, offen ? m : null) ; }
       x = vorratArtikel(neu); await sichern([...ae, ["vorrat", "put", x]]);
-    } else await sichern(vorratAenderung(x, rein ? 1 : -1));
-    x = D.vorrat.find((y) => y.id === x.id); S.letzte = x.id;
-    sag(rein ? "Eingebucht. Nächste Packung scannen." : "Ausgebucht. Nächste Packung scannen."); gebuchtMalen();
+    } else { if (!rein) S.genommen = x.ch.length > 1 ? x.mhd : null; await sichern(vorratAenderung(x, rein ? 1 : -1)); }
+    S.letztesDatum = "";
+    x = D.vorrat.find((y) => y.id === x.id); if (S.letzte !== x.id) S.zuvor = ""; S.letzte = x.id; S.letzteRein = rein;
+    sag(rein ? "Eingebucht. Datum wählen oder weiter scannen." : S.genommen ? `Ausgebucht. Nimm die Packung bis ${kurzesDatum(S.genommen)}.` : "Ausgebucht. Nächste Packung scannen."); S.genommen = null; gebuchtMalen();
     if (!kamera.open) melde(`${x.name}: jetzt ${n1(x.n)} im Vorrat`);
   } finally { buchtGerade = false; }
 }
 function gebuchtMalen() {
   const g = $("#gebucht"), x = D.vorrat.find((y) => y.id === S.letzte); if (!g || !x) return;
   const ra = $(".rahmen", kamera); ra?.classList.remove("ok"); void ra?.offsetWidth; ra?.classList.add("ok");
-  g.innerHTML = `<div class="gebucht"><span><b>${esc(x.name)}</b><small>${[inhalt(x), aufListe(x, D.liste) && "steht auf der Einkaufsliste"].filter(Boolean).map(esc).join(", ")}</small></span><div class="stepper klein"><button data-tun="letzteBuchen" data-d="-1" aria-label="Eine weniger">−</button><b>${n1(x.n)}</b><button data-tun="letzteBuchen" data-d="1" aria-label="Eine mehr">+</button></div></div>`;
+  g.innerHTML = `<div class="gebucht"><span><b>${esc(x.name)}</b><small>${[inhalt(x), aufListe(x, D.liste) && "steht auf der Einkaufsliste"].filter(Boolean).map(esc).join(", ")}</small></span><div class="stepper klein"><button data-tun="letzteBuchen" data-d="-1" aria-label="Eine weniger">−</button><b>${n1(x.n)}</b><button data-tun="letzteBuchen" data-d="1" aria-label="Eine mehr">+</button></div></div>${S.letzteRein ? datumLeiste(tag(), S.zuvor, S.letztesDatum) : ""}`;
+}
+// Datum für die zuletzt eingebuchte Packung
+async function letztesDatum(mhd) {
+  const x = D.vorrat.find((y) => y.id === S.letzte); if (!x || mhd === S.letztesDatum) return;
+  await sichern([["vorrat", "put", vorratArtikel(umdatiert(x, S.letztesDatum, mhd))]]); S.letztesDatum = mhd; S.zuvor = mhd; gebuchtMalen();
+}
+function kochBlatt() {
+  const alle = kochbar(D.rezepte, D.vorrat, tag()); let l = alle.filter((k) => k.fehlt.length <= 2); const weit = !l.length && alle.length; if (weit) l = alle.slice(0, 3); S.kochbar = l;
+  const zeile = (k, i) => `<li class="kochzeile"><button data-tun="kochRezept" data-id="${esc(k.rezept.id)}"><span><span class="name">${esc(k.rezept.name)}</span>${k.bald.length ? `<small class="bald">Verbraucht ${esc(k.bald.map((x) => x.name).slice(0, 3).join(", "))}</small>` : ""}${k.fehlt.length ? `<small>Es fehlt: ${esc(k.fehlt.map((z) => [z.teilweise ? "noch" : "", mengeText(z.menge, z.einheit), z.name].filter(Boolean).join(" ")).join(", "))}</small>` : ""}${k.unklar.length ? `<small>Menge prüfen: ${esc(k.unklar.join(", "))}</small>` : ""}</span>${k.rezept.naehr ? `<span class="wert">${n0(k.rezept.naehr.kcal)} kcal</span>` : ""}</button>${k.fehlt.length ? `<button class="chip" data-tun="kochFehlt" data-i="${i}">Fehlendes auf die Liste</button>` : ""}</li>`;
+  const teil = (t, f) => { const x = l.map((k, i) => [k, i]).filter(([k]) => f(k)); return x.length ? `<div><h2>${t}</h2><ul class="liste">${x.map(([k, i]) => zeile(k, i)).join("")}</ul></div>` : ""; };
+  oeffne("Was kann ich kochen?", `${l.length ? (weit ? "<p>Für keines deiner Rezepte ist fast alles da. Am nächsten kommen:</p>" : "") + teil("Alles da", (k) => !k.fehlt.length) + teil("Es fehlt nur wenig", (k) => k.fehlt.length > 0 && !weit) + (weit ? teil("Zum Einkaufen", () => true) : "") : `<p>${D.rezepte.length ? "Keines deiner Rezepte passt zu deinem Vorrat." : "Du hast noch keine Rezepte gespeichert."} Claude kann dir aus deinem Vorrat etwas Neues vorschlagen.</p>`}<button class="knopf zweit" data-tun="kochFragen">Claude nach neuen Ideen fragen</button>`);
 }
 // Rezepte: Was ist da, was fehlt?
 const vorratInfo = (r) => { const n = r.zutaten.filter((z) => deckung(z, D.vorrat).da.length).length; return n ? `${n} von ${r.zutaten.length} Zutaten im Vorrat` : ""; };
@@ -410,14 +479,14 @@ const vorratSchalter = (l) => { const x = l.code && D.vorrat.find((y) => !y.weg 
 function rezepteHtml() {
   return `${kuecheKopf()}${weiterKochen()}
   ${D.rezepte.length ? `<ul class="liste">${D.rezepte.map((r) => `<li><button data-tun="rezept" data-id="${esc(r.id)}"><span><span class="name">${esc(r.name)}</span><small>${[portionenText(r.portionen), r.zeit && `${r.zeit} Min.`, vorratInfo(r)].filter(Boolean).join(", ")}</small></span>${r.naehr ? `<span class="wert">${n0(r.naehr.kcal)} kcal</span>` : ""}</button></li>`).join("")}</ul>` : `<p>Entwickle mit Claude ein Rezept und bitte im Chat: „Speichere das Rezept für die App.“ Kopiere dann den Code-Block und füge ihn hier ein.</p>${D.anweisung !== ANWEISUNG_VERSION ? '<p class="leise klein" style="margin-top:.5rem">Kopiere vorher unter „Coach“ die aktuelle Projektanweisung in dein Claude-Projekt.</p>' : ""}`}
-  <div class="stapel" style="margin-top:1.25rem"><button class="knopf" data-tun="einfuegen">Rezept von Claude einfügen</button></div>`;
+  <div class="stapel" style="margin-top:1.25rem">${D.vorrat.some((x) => !x.weg && x.n > 0) ? '<button class="knopf" data-tun="kochIdeen">Was kann ich kochen?</button>' : ""}<button class="knopf zweit" data-tun="einfuegen">Rezept von Claude einfügen</button></div>`;
 }
 function rezeptHtml() {
   const r = D.rezepte.find((x) => x.id === S.rezept);
   if (!r) { S.tab = "rezepte"; return rezepteHtml(); }
   const laeuft = Kochen.stand()?.id === r.id;
   const f = S.portionen / r.portionen;
-  return `<header class="kopf rezeptkopf"><button class="pfeil" data-tun="tab" data-tab="rezepte" aria-label="Zurück zu den Rezepten">${icon("links")}</button><h1>${esc(r.name)}</h1></header>
+  return `<header class="kopf rezeptkopf"><button class="pfeil" data-tun="rezeptZurueck" aria-label="Zurück">${icon("links")}</button><h1>${esc(r.name)}</h1></header>
   ${r.beschreibung ? `<p>${esc(r.beschreibung)}</p>` : ""}${r.zeit ? `<p class="leise klein">${dauerText(r.zeit * 60)}</p>` : ""}
   <div class="stapel" style="margin-top:1rem"><button class="knopf" data-tun="kochen">${laeuft ? "Weiterkochen" : "Kochmodus starten"}</button>${r.naehr ? '<button class="knopf zweit" data-tun="rezeptEintragen">Portion eintragen</button>' : ""}</div>
   <section><div class="zeile"><h2 style="flex:1">Zutaten für ${portionenText(S.portionen)}</h2><div class="knoepfe"><button class="chip rund" data-tun="portionen" data-n="-1" aria-label="Eine Portion weniger" ${S.portionen <= 1 ? 'disabled style="opacity:.35"' : ""}>−</button><button class="chip rund" data-tun="portionen" data-n="1" aria-label="Eine Portion mehr" ${S.portionen >= 50 ? "disabled" : ""}>+</button></div></div>
@@ -454,10 +523,10 @@ function zeigen() {
     else if (tagWechsel) B.hinein(ansicht, S.datum > gezeigt.datum ? 1 : -1);
     else B.gleiten(ansicht, positionen);
   }
-  if (wechsel || gezeigt.zeitraum !== S.zeitraum || gezeigt.mass !== S.mass) { ansicht.classList.add("frisch"); clearTimeout(S.frischZeit); S.frischZeit = setTimeout(() => ansicht.classList.remove("frisch"), 1400); }
-  gezeigt = { tab: S.tab, datum: S.datum, zeitraum: S.zeitraum, mass: S.mass };
+  if (wechsel || gezeigt.zeitraum !== S.zeitraum || gezeigt.mass !== S.mass || gezeigt.sicht !== S.sicht) { ansicht.classList.add("frisch"); clearTimeout(S.frischZeit); S.frischZeit = setTimeout(() => ansicht.classList.remove("frisch"), 1400); }
+  gezeigt = { tab: S.tab, datum: S.datum, zeitraum: S.zeitraum, mass: S.mass, sicht: S.sicht };
 }
-function wechseln(t) { S.tab = t; if (["plan", "einkauf", "vorrat", "rezepte"].includes(t)) S.kueche = t; if (t === "rezept") S.kueche = "rezepte"; if (t === "einkauf" || t === "vorrat") listeSync(); zeigen(); scrollTo(0, 0); if (t === "mehr") Push.vorbereiten().catch(() => {}); }
+function wechseln(t) { S.tab = t; if (["plan", "einkauf", "vorrat", "rezepte"].includes(t)) S.kueche = t; if (t === "rezept") S.kueche = S.vonPlan ? "plan" : "rezepte"; if (t === "einkauf" || t === "vorrat") listeSync(); zeigen(); scrollTo(0, 0); if (t === "mehr") Push.vorbereiten().catch(() => {}); }
 
 let meldZeit;
 function melde(text, knopf, tun) {
@@ -469,7 +538,7 @@ function melde(text, knopf, tun) {
 
 /* ---------- Blätter ---------- */
 function oeffne(titel, inhalt) {
-  blatt.innerHTML = `<div class="blatt"><header><h2 id="blattTitel">${esc(titel)}</h2><button class="pfeil" data-tun="zu" aria-label="Schließen">${icon("zu")}</button></header>${inhalt}</div>`;
+  blatt.innerHTML = `<div class="blatt"><header><h2 id="blattTitel" tabindex="-1" autofocus>${esc(titel)}</h2><button class="pfeil" data-tun="zu" aria-label="Schließen">${icon("zu")}</button></header>${inhalt}</div>`;
   blatt.setAttribute("aria-labelledby", "blattTitel");
   if (!blatt.open) blatt.showModal();
   blatt.scrollTop = 0; blatt.style.transform = ""; blatt.style.transition = "";
@@ -687,7 +756,11 @@ function vorschau(text, brief = null) {
   if (p.rezepte.length) teile.push(`<div><h2>${p.rezepte.length === 1 ? "Rezept" : `${p.rezepte.length} Rezepte`}</h2><ul class="liste">${p.rezepte.map((x) => `<li class="zeile"><span>${esc(x.name)}<small>${x.zutaten.length} Zutaten, ${x.schritte.length} ${x.schritte.length === 1 ? "Schritt" : "Schritte"}${gleichesRezept(x) ? ". Ersetzt dein gespeichertes Rezept." : ""}</small></span>${x.naehr ? `<span class="wert">${n0(x.naehr.kcal)} kcal</span>` : ""}</li>`).join("")}</ul></div>`);
   if (p.essensplan.length) teile.push(`<div><h2>Essensplan</h2><ul class="liste">${p.essensplan.map((x) => `<li class="zeile"><span>${esc(x.name)}<small>${datumText(x.datum, { weekday: "short", day: "numeric", month: "numeric" })}, ${mahlzeitName(x.mahlzeit)}</small></span><span class="wert">${x.naehr ? n0(x.naehr.kcal) : ""}</span></li>`).join("")}</ul></div>`);
   if (p.einkauf.length) teile.push(`<div><h2>Einkaufsliste: ${p.einkauf.length} Artikel</h2><p class="leise klein">${p.einkaufErsetzen ? "Ersetzt alles, was noch offen ist." : "Wird zu deiner Liste ergänzt."}</p><ul class="liste">${p.einkauf.map((x) => `<li class="zeile"><span>${esc(x.name)}<small>${esc([x.menge, x.laden, x.aktion && `Aktion: ${x.aktion}`].filter(Boolean).join(", "))}</small></span><span class="wert">${x.preis ? euro(x.preis) : ""}</span></li>`).join("")}</ul></div>`);
-  if (p.vorrat.length) teile.push(`<div><h2>Vorrat</h2><ul class="liste">${p.vorrat.map((x) => `<li class="zeile"><span>${esc(x.artikel.name)}<small>${esc([{ dazu: "einbuchen", weg: "ausbuchen", setzen: "festlegen" }[x.art], x.artikel.min && `Mindestbestand ${x.artikel.min}`].filter(Boolean).join(", "))}</small></span><span class="wert">${x.n == null ? "" : `${n1(x.n)} ×`} ${esc(inhalt(x.artikel))}</span></li>`).join("")}</ul></div>`);
+  for (const b of p.belege) {
+    const ab = D.liste.filter((x) => !x.weg && !x.ok && gekauft(x, [b])), vo = p.vorrat.filter((x) => x.bon).length;
+    teile.push(`<div><h2>${esc(b.laden)}, ${euro(b.total)}</h2>${bonDoppelt(b, D.belege) ? '<p class="fehler">Diesen Kassenzettel hast du schon erfasst.</p>' : ""}<p class="leise klein">${datumText(b.datum)}. ${b.posten.length} Zeilen${vo ? `, ${vo} davon in den Vorrat` : ""}${ab.length ? `. Von der Einkaufsliste erledigt: ${esc(ab.map((x) => x.name).join(", "))}` : ""}.</p>${postenListe(b)}</div>`);
+  }
+  if (p.vorrat.some((x) => !x.bon)) teile.push(`<div><h2>Vorrat</h2><ul class="liste">${p.vorrat.filter((x) => !x.bon).map((x) => `<li class="zeile"><span>${esc(x.artikel.name)}<small>${esc([{ dazu: "einbuchen", weg: "ausbuchen", setzen: "festlegen" }[x.art], x.artikel.min && `Mindestbestand ${x.artikel.min}`].filter(Boolean).join(", "))}</small></span><span class="wert">${x.n == null ? "" : `${n1(x.n)} ×`} ${esc(inhalt(x.artikel))}</span></li>`).join("")}</ul></div>`);
   if (p.loeschen.length) teile.push(`<div><h2>Wird gelöscht</h2><ul class="liste-punkte">${p.loeschen.map((id) => { const e = D.eintraege.find((x) => x.id === id); return `<li>${esc(e.name)}, ${n0(e.kcal)} kcal</li>`; }).join("")}</ul></div>`);
   if (p.notiz) teile.push(`<p class="notiz" style="margin:0">${esc(p.notiz)}</p>`);
   if (r.hinweise.length) teile.push(`<div><h2>Bitte prüfen</h2><ul class="liste-punkte">${r.hinweise.map((f) => `<li>${esc(f)}</li>`).join("")}</ul></div>`);
@@ -705,19 +778,26 @@ async function uebernehmen() {
   for (const x of p.koerper) { const t = hole(x.datum); t.koerper = { ...(t.koerper || {}), ...x.werte }; }
   const zurueck = { ids: p.eintraege.map((e) => e.id), geloescht: D.eintraege.filter((e) => p.loeschen.includes(e.id)), tage: [...tageNeu.keys()].map((d) => tagDaten(d)), ziele: p.ziele ? D.ziele : null, codes: p.lebensmittel.map((l) => l.code), notiz: p.notiz ? D.notiz ?? null : undefined, importe: D.importe, rezepte: p.rezepte.map((r) => r.id), rezepteAlt: ersetzt };
   const planWeg = D.plan.filter((x) => p.essensplan.some((y) => y.datum === x.datum && y.mahlzeit === x.mahlzeit) && !x.gegessen);
-  const listeWeg = p.einkauf.length ? D.liste.filter((x) => !x.weg && !x.ok && (p.einkaufErsetzen || p.einkauf.some((y) => y.name.toLowerCase() === x.name.toLowerCase()))) : [];
+  const vomBon = p.belege.length ? D.liste.filter((x) => !x.weg && !x.ok && gekauft(x, p.belege)) : [];
+  const listeWeg = [...vomBon, ...(p.einkauf.length ? D.liste.filter((x) => !x.weg && !x.ok && (p.einkaufErsetzen || p.einkauf.some((y) => y.name.toLowerCase() === x.name.toLowerCase()))) : [])].filter((x, i, a) => a.indexOf(x) === i);
   Object.assign(zurueck, { planIds: p.essensplan.map((x) => x.id), planAlt: planWeg, listeIds: p.einkauf.map((x) => x.id), listeAlt: listeWeg });
   const vor = new Map(D.vorrat.map((x) => [x.id, x])), vorGeaendert = new Map();
   for (const x of p.vorrat) {
     const da = [...vor.values()].find((y) => !y.weg && y.name.toLowerCase() === x.artikel.name.toLowerCase()), a = x.artikel; let neu;
     if (da) {
-      const angaben = Object.fromEntries(Object.entries({ min: a.min, mhd: a.mhd, laden: a.laden, packung: a.packung }).filter((z) => z[1]));
-      neu = x.art === "setzen" ? { ...da, ...angaben, n: x.n ?? da.n, t: Date.now() } : { ...gebucht(da, x.art === "weg" ? -x.n : x.n, tag()), ...angaben };
+      const angaben = Object.fromEntries(Object.entries({ min: a.min, laden: a.laden, packung: a.packung }).filter((z) => z[1]));
+      if (x.art === "setzen") {
+        neu = { ...da, ...angaben, t: Date.now() };
+        if (x.n != null && x.n !== da.n) neu = x.n > da.n ? gebucht(neu, x.n - da.n, tag(), Date.now(), a.mhd) : { ...gebucht(neu, x.n - da.n, tag()), v: da.v };
+        if (a.mhd && neu.ch.length === 1) neu = mitChargen(neu, [{ n: neu.n, mhd: a.mhd }]);
+      } else neu = { ...gebucht(da, x.art === "weg" ? -x.n : x.n, tag(), Date.now(), x.art === "weg" ? null : a.mhd), ...angaben };
     } else { if (x.art === "weg") continue; neu = a; }
     if (!vorGeaendert.has(neu.id)) vorGeaendert.set(neu.id, da || null); vor.set(neu.id, neu);
   }
   zurueck.vorrat = [...vorGeaendert].map(([id, alt]) => ({ id, alt }));
+  zurueck.belege = p.belege.map((b) => b.id);
   const ae = [
+    ...p.belege.map((b) => ["belege", "put", b]),
     ...[...vorGeaendert.keys()].map((id) => ["vorrat", "put", vorratArtikel(vor.get(id))]),
     ...p.eintraege.map((e, i) => ["eintraege", "put", { ...e, erstellt: Date.now() + i }]), ...p.loeschen.map((id) => ["eintraege", "del", id]),
     ...[...tageNeu.values()].map((t) => ["tage", "put", t]), ...p.lebensmittel.map((l) => ["produkte", "put", l]), ...p.rezepte.map((r) => ["rezepte", "put", r]),
@@ -727,18 +807,21 @@ async function uebernehmen() {
   ];
   if (p.ziele) ae.push(["kv", "put", { k: "ziele", v: zieleSetzen(p.ziele) }]);
   if (p.notiz) ae.push(["kv", "put", { k: "notiz", v: { text: p.notiz, datum: tag() } }]);
-  const nurRezept = p.rezepte.length && !p.eintraege.length && !p.essensplan.length && !p.einkauf.length && !p.vorrat.length;
-  zu(); S.tab = nurRezept ? (p.rezepte.length === 1 ? "rezept" : "rezepte") : p.eintraege.length ? "heute" : p.essensplan.length ? "plan" : p.einkauf.length ? "einkauf" : p.vorrat.length ? "vorrat" : "heute";
-  if (S.tab === "rezept") S.kueche = "rezepte"; else if (S.tab !== "heute") S.kueche = S.tab;
-  if (nurRezept) { S.rezept = p.rezepte[0].id; S.portionen = p.rezepte[0].portionen; }
+  const nurRezept = p.rezepte.length && !p.eintraege.length && !p.essensplan.length && !p.einkauf.length && !p.vorrat.length && !p.belege.length;
+  zu(); S.tab = nurRezept ? (p.rezepte.length === 1 ? "rezept" : "rezepte") : p.eintraege.length ? "heute" : p.essensplan.length ? "plan" : p.einkauf.length ? "einkauf" : p.belege.length ? "verlauf" : p.vorrat.length ? "vorrat" : "heute";
+  if (S.tab === "verlauf") { S.sicht = "geld"; S.monat = p.belege.at(-1).datum.slice(0, 7); }
+  if (S.tab === "rezept") S.kueche = "rezepte"; else if (!["heute", "verlauf"].includes(S.tab)) S.kueche = S.tab;
+  if (nurRezept) { S.vonPlan = null; S.rezept = p.rezepte[0].id; S.portionen = p.rezepte[0].portionen; }
   S.datum = p.eintraege.length ? p.eintraege.at(-1).datum : tag();
   await sichern(ae); scrollTo(0, 0);
   if (brief) await postErledigt(brief.id);
+  const ohneDatum = p.vorrat.filter((x) => x.art === "dazu" && !x.artikel.mhd && x.artikel.kategorie !== "Haushalt").map((x) => [D.vorrat.find((y) => !y.weg && y.name.toLowerCase() === x.artikel.name.toLowerCase())?.id, x.n]).filter((x) => x[0]);
+  if (!(brief && D.post.length) && p.belege.length && ohneDatum.length) return melde("Übernommen", "Haltbarkeit eintragen", () => datumBlatt(ohneDatum));
   if (brief && D.post.length) melde("Übernommen", `Weiter (${D.post.length})`, postOeffnen); else melde("Übernommen", "Rückgängig", importZurueck);
 }
 async function importZurueck() {
   const z = D.letzterImport; if (!z) return;
-  const ae = [...z.ids.map((i) => ["eintraege", "del", i]), ...z.geloescht.map((e) => ["eintraege", "put", e]), ...z.tage.map((t) => ["tage", "put", t]), ...z.codes.map((c) => ["produkte", "del", c]), ...(z.rezepte || []).map((i) => ["rezepte", "del", i]), ...(z.rezepteAlt || []).map((r) => ["rezepte", "put", r]), ...(z.planIds || []).map((i) => ["plan", "del", i]), ...(z.planAlt || []).map((x) => ["plan", "put", x]),
+  const ae = [...(z.belege || []).map((i) => ["belege", "del", i]), ...z.ids.map((i) => ["eintraege", "del", i]), ...z.geloescht.map((e) => ["eintraege", "put", e]), ...z.tage.map((t) => ["tage", "put", t]), ...z.codes.map((c) => ["produkte", "del", c]), ...(z.rezepte || []).map((i) => ["rezepte", "del", i]), ...(z.rezepteAlt || []).map((r) => ["rezepte", "put", r]), ...(z.planIds || []).map((i) => ["plan", "del", i]), ...(z.planAlt || []).map((x) => ["plan", "put", x]),
     ...D.liste.filter((x) => z.listeIds?.includes(x.id)).map((x) => ["liste", "put", { ...x, weg: true, t: Date.now() }]), ...(z.vorrat || []).map(({ id, alt }) => ["vorrat", "put", alt ? { ...alt, t: Date.now() } : { ...D.vorrat.find((x) => x.id === id), weg: true, t: Date.now() }]), ...(z.listeAlt || []).map((x) => ["liste", "put", { ...x, t: Date.now() }]), ["kv", "del", "letzterImport"], ["kv", "put", { k: "importe", v: z.importe }]];
   if (z.ziele) ae.push(["kv", "put", { k: "ziele", v: z.ziele }]);
   if (z.notiz !== undefined) ae.push(["kv", "put", { k: "notiz", v: z.notiz }]);
@@ -753,7 +836,7 @@ async function kopieren(text, ok) {
 const TUN = {
   tab: (b) => wechseln(b.dataset.tab),
   tag: (b) => { S.datum = plusTage(S.datum, +b.dataset.n); zeigen(); },
-  zu, kameraZu, vorratScannen: (b) => scannen(b.dataset.m), letzteBuchen: async (b) => { const x = D.vorrat.find((y) => y.id === S.letzte); await sichern(vorratAenderung(x, +b.dataset.d)); gebuchtMalen(); }, scanModus: (b) => { S.scanModus = b.dataset.m; b.parentNode.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b)); },
+  zu, kameraZu, vorratScannen: (b) => scannen(b.dataset.m), letzteBuchen: async (b) => { const x = D.vorrat.find((y) => y.id === S.letzte); await sichern(vorratAenderung(x, +b.dataset.d, S.letzteRein ? S.letztesDatum : null)); gebuchtMalen(); }, scanModus: (b) => { S.scanModus = b.dataset.m; b.parentNode.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b)); },
   scannen: () => { if (!blatt.open) S.mahlzeit = mahlzeitNachUhr(); if (S.tab !== "heute" && !blatt.open) S.datum = tag(); scannen(); },
   licht: async (b) => b.setAttribute("aria-pressed", await S.cam.licht()),
   nummer: () => { const m = S.scanModus; kameraZu(); S.scanModus = m; oeffne("Barcode eintippen", `<form data-form="nummer" class="stapel"><label class="feld">Zahlen unter dem Strichcode<input name="code" type="text" inputmode="numeric" autocomplete="off" required></label><p class="fehler" role="alert" hidden></p><button class="knopf">Produkt suchen</button></form>`); },
@@ -766,6 +849,7 @@ const TUN = {
   mz: (b) => { S.mahlzeit = b.dataset.mz; b.parentNode.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b)); },
   schritt: (b) => {
     const f = $("#" + b.dataset.ziel), v = eingabe(f.value) || 0, d = +b.dataset.d;
+    if (b.dataset.ziel.startsWith("ch")) { f.value = feldwert(Math.max(0, Math.min(999, d > 0 ? Math.floor(v) + 1 : Math.ceil(v) - 1))); return; }
     f.value = feldwert(d > 0 ? (v < 1 ? 1 : Math.min(99, Math.floor(v) + 1)) : v <= 1 ? 0.5 : Math.ceil(v) - 1); f.dispatchEvent(new Event("input"));
   },
   menge: (b) => { $("#menge").value = feldwert(b.dataset.m); rechnen(); },
@@ -793,10 +877,12 @@ const TUN = {
     zu(); const e = r?.naehr && !p.naehr ? rezeptEintrag(r, 1) : { name: p.name, menge: "1 Portion", ...n };
     await sichern([["eintraege", "put", { ...e, id: neueId(), datum: S.datum, mahlzeit: p.mahlzeit, erstellt: Date.now() }], ["plan", "put", { ...p, gegessen: true }]]); melde(`${p.name} eingetragen`);
   },
+  planRezept: () => { const p = S.wahl.plan, r = rezeptZu(p, D.rezepte); zu(); S.vonPlan = { tab: S.tab, y: scrollY }; S.rezept = r.id; S.portionen = p.portionen || r.portionen; wechseln("rezept"); },
+  rezeptZurueck: () => { const z = S.vonPlan; S.vonPlan = null; wechseln(z?.tab || "rezepte"); if (z) scrollTo(0, z.y); },
   planKochen: () => { const p = S.wahl.plan, r = rezeptZu(p, D.rezepte); zu(); S.rezept = r.id; kochModus(r, p.portionen || r.portionen); },
   planWeg: async () => { const p = S.wahl.plan; zu(); await sichern([["plan", "del", p.id]]); melde("Aus dem Plan gelöscht", "Rückgängig", () => sichern([["plan", "put", p]])); },
   planAnfragen: () => kopieren("Erstelle mir einen Essensplan für die nächsten 7 Tage und liefere die Rezepte dazu gleich mit.\n\n" + exportFuerClaude({ tage: 7, heute: tag(), eintraege: D.eintraege, tagesdaten: D.tage, ziele: D.ziele, notiz: null, rezepte: D.rezepte, essensplan: D.plan, liste: D.liste, laeden: D.laeden, vorrat: D.vorrat }), "Kopiert. Füge es in deinem Claude-Projekt ein."),
-  einkaufAnfragen: () => { if (!D.laeden?.laeden?.length) { melde("Wähle zuerst deine Lieblingsläden."); return laedenBlatt(); } return kopieren(einkaufAnfrage({ heute: tag(), plan: D.plan, rezepte: D.rezepte, liste: D.liste, laeden: D.laeden, vorrat: D.vorrat }), "Kopiert. Füge es in deinem Claude-Projekt ein."); },
+  einkaufAnfragen: () => { if (!D.laeden?.laeden?.length) { melde("Wähle zuerst deine Lieblingsläden."); return laedenBlatt(); } return kopieren(einkaufAnfrage({ heute: tag(), plan: D.plan, rezepte: D.rezepte, liste: D.liste, laeden: D.laeden, vorrat: D.vorrat, belege: D.belege }), "Kopiert. Füge es in deinem Claude-Projekt ein."); },
   ausPlan: async () => {
     const r = zutatenAusPlan(D.plan, D.rezepte, tag(), plusTage(tag(), 6), D.vorrat), fehlt = (l) => l.filter((x) => !D.liste.some((y) => !y.weg && !y.ok && y.name.toLowerCase() === x.name.toLowerCase()));
     S.trotzdem = fehlt(r.vorhanden); const z = fehlt(r.zutaten);
@@ -824,6 +910,23 @@ const TUN = {
   eingangNeu: async () => { try { await briefkastenErstellen(true); melde("Neue Adresse erstellt. Trage sie in Claude ein."); } catch (e) { zu(); if (e.name === "CodeFehlt") return codeAbgelaufen(); melde("Dafür brauchst du Internet."); } },
   eingangKopieren: () => { zu(); return kopieren(eingang(), "Adresse kopiert"); },
   briefkastenAus: async () => { try { await Server.ruf("/api/briefkasten", "DELETE"); } catch (e) { zu(); if (e.name === "CodeFehlt") return codeAbgelaufen(); return melde("Dafür brauchst du Internet."); } await DB.kvSetzen("briefkasten", null); D.briefkasten = null; D.post = []; zu(); zeigen(); melde("Briefkasten abgeschaltet"); },
+  chargeDazu: () => { $("#chargen").insertAdjacentHTML("beforeend", chargeZeile({ n: 1, mhd: "" })); },
+  datumSpeichern: async () => {
+    const ae = []; for (const e of S.datumFuer) if (e.mhd) { const x = D.vorrat.find((y) => y.id === e.id); if (x) ae.push(["vorrat", "put", vorratArtikel(umdatiert(x, "", e.mhd, e.n))]); }
+    zuletztPlus = null; zu(); if (ae.length) { await sichern(ae); melde("Haltbarkeit gespeichert"); }
+  },
+  kochIdeen: kochBlatt,
+  kochRezept: (b) => { zu(); TUN.rezept(b); },
+  kochFehlt: async (b) => { const k = S.kochbar[+b.dataset.i], l = k.fehlt.filter((z) => !aufListe({ name: z.name }, D.liste)); zu(); if (l.length) await zutatenDazu(l.map((z) => ({ name: z.name, menge: mengeText(z.menge, z.einheit) }))); melde(l.length ? `${l.map((z) => z.name).join(", ")} auf der Einkaufsliste` : "Steht schon auf der Liste"); },
+  kochFragen: () => { zu(); return kopieren(kochAnfrage({ heute: tag(), vorrat: D.vorrat, rezepte: D.rezepte, ziele: D.ziele, eintraege: D.eintraege }), "Kopiert. Füge es in deinem Claude-Projekt ein."); },
+  sicht: (b) => { S.sicht = b.dataset.s; zeigen(); scrollTo(0, 0); },
+  monat: (b) => { S.monat = monatPlus(S.monat, +b.dataset.n); zeigen(); },
+  beleg: (b) => belegBlatt(D.belege.find((x) => x.id === b.dataset.id)),
+  belegWeg: async () => { const b = S.wahl.beleg; zu(); await sichern([["belege", "del", b.id]]); melde("Einkauf gelöscht", "Rückgängig", () => sichern([["belege", "put", b]])); },
+  preis: (b) => preisBlatt(D.preise.find((x) => x.name === b.dataset.name)), allePreise: allePreiseBlatt,
+  ausgabenFragen: () => kopieren(ausgabenAnfrage({ heute: tag(), belege: D.belege, jm: S.monat, vorher: monatPlus(S.monat, -1), budget: D.budget }), "Kopiert. Füge es in deinem Claude-Projekt ein."),
+  budget: () => oeffne("Monatsbudget", `<form data-form="budget" class="stapel" style="gap:1rem"><p class="leise">Für Lebensmittel und Haushalt. Lass das Feld leer, wenn du kein Budget möchtest.</p><label class="feld">Betrag in Euro<input name="betrag" type="text" inputmode="decimal" autocomplete="off" value="${feldwert(D.budget)}"></label><p class="fehler" role="alert" hidden></p><button class="knopf">Speichern</button></form>`),
+  ausgabeNeu: () => { const la = [...new Set([...(D.laeden?.laeden || []), ...D.belege.map((b) => b.laden)])]; oeffne("Ausgabe eintragen", `<form data-form="ausgabe" class="stapel" style="gap:1rem"><div class="gitter"><label class="feld">Betrag in Euro<input name="betrag" type="text" inputmode="decimal" autocomplete="off" required></label><label class="feld">Datum<input name="datum" type="date" value="${tag()}" max="${tag()}" required></label></div><label class="feld">Laden<input name="laden" maxlength="40" autocomplete="off" list="ladenliste" required></label><datalist id="ladenliste">${la.map((l) => `<option value="${esc(l)}">`).join("")}</datalist><label class="feld">Wofür (freiwillig)<input name="name" maxlength="100" autocomplete="off" placeholder="z. B. Bäcker, Wochenmarkt"></label><p class="fehler" role="alert" hidden></p><button class="knopf">Eintragen</button></form>`); },
   laeden: laedenBlatt, laden: (b) => b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") !== "true"),
   listeTeilen: teilenBlatt, kalender: kalenderBlatt,
   serverCode: () => serverCodeBlatt(), teilenPin: () => (D.besitzer ? pinBlatt() : serverCodeBlatt(pinBlatt)),
@@ -838,7 +941,7 @@ const TUN = {
     if (navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); } catch { /* abgebrochen */ } return; }
     const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(f), download: f.name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   },
-  rezept: (b) => { S.rezept = b.dataset.id; S.portionen = D.rezepte.find((r) => r.id === b.dataset.id).portionen; wechseln("rezept"); },
+  rezept: (b) => { S.vonPlan = null; S.rezept = b.dataset.id; S.portionen = D.rezepte.find((r) => r.id === b.dataset.id).portionen; wechseln("rezept"); },
   portionen: (b) => { S.portionen = Math.min(50, Math.max(1, S.portionen + +b.dataset.n)); const y = scrollY; zeigen(); scrollTo(0, y); },
   kochen: () => kochModus(D.rezepte.find((r) => r.id === S.rezept), S.portionen),
   kochenWeg: async () => { await Kochen.verwerfen(); zeigen(); melde("Kochmodus beendet"); },
@@ -846,7 +949,7 @@ const TUN = {
   rezeptEintragen: () => { S.datum = tag(); S.mahlzeit = mahlzeitNachUhr(); rezeptPortionBlatt(D.rezepte.find((r) => r.id === S.rezept)); },
   anzahl: (b) => { $("#anzahl").value = feldwert(b.dataset.n); rezeptRechnen(); },
   rezeptKopieren: () => kopieren(rezeptFuerClaude(D.rezepte.find((r) => r.id === S.rezept)), "Kopiert. Füge es in Claude ein und schreib, was anders sein soll."),
-  rezeptLoeschen: async () => { const r = D.rezepte.find((x) => x.id === S.rezept); await Kochen.verwerfen(r.id); S.tab = "rezepte"; await sichern([["rezepte", "del", r.id]]); scrollTo(0, 0); melde("Rezept gelöscht", "Rückgängig", () => sichern([["rezepte", "put", r]])); },
+  rezeptLoeschen: async () => { const r = D.rezepte.find((x) => x.id === S.rezept); await Kochen.verwerfen(r.id); S.vonPlan = null; S.tab = S.kueche = "rezepte"; await sichern([["rezepte", "del", r.id]]); scrollTo(0, 0); melde("Rezept gelöscht", "Rückgängig", () => sichern([["rezepte", "put", r]])); },
   einfuegen: async () => { let t; try { t = await navigator.clipboard.readText(); } catch { return oeffne("Antwort von Claude einfügen", `<textarea id="importtext2" aria-label="JSON von Claude" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea><button class="knopf" data-tun="textPruefen2">Vorschau anzeigen</button>`); } vorschau(t); },
   textPruefen2: () => vorschau($("#importtext2").value),
   textPruefen: () => vorschau($("#importtext").value),
@@ -868,7 +971,12 @@ const TUN = {
   trotzdem: () => { sessionStorage.setItem("browser", "1"); zeigen(); },
 };
 const codeAbgelaufen = async () => { await laden(); zeigen(); return serverCodeBlatt(); };
+function datumGewaehlt(el, mhd) {
+  const z = el.closest(".datumzeile"); if (!z) return el.closest("#gebucht") && letztesDatum(mhd);
+  const e = S.datumFuer[+z.dataset.i]; e.mhd = e.mhd === mhd ? "" : mhd; const alt = $(".datumwahl", z).scrollLeft; $(".dl", z).innerHTML = datumLeiste(tag(), "", e.mhd); $(".datumwahl", z).scrollLeft = alt;
+}
 document.addEventListener("click", (e) => {
+  const mw = e.target.closest("[data-mhd]"); if (mw) return datumGewaehlt(mw, mw.dataset.mhd);
   const aw = e.target.closest("[data-artikelweg]"); if (aw) return listeAendern(aw.dataset.artikelweg, { weg: true });
   const vb = e.target.closest("[data-vorratbuchen]"); if (vb) return vorratBuchen(D.vorrat.find((x) => x.id === vb.dataset.vorratbuchen), +vb.dataset.d);
   const vk = e.target.closest("[data-vorratkaufen]"); if (vk) return vorratKaufen(D.vorrat.find((x) => x.id === vk.dataset.vorratkaufen));
@@ -883,6 +991,12 @@ document.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key ==
 
 const zeigFehler = (f, t) => { const p = $(".fehler", f); p.textContent = t; p.hidden = false; p.scrollIntoView({ block: "nearest" }); };
 const FORM = {
+  budget: async (f, d) => { const v = d.betrag.trim() ? eingabe(d.betrag) : null; if (v !== null && !(v > 0 && v <= 100000)) return zeigFehler(f, "Gib einen Betrag über 0 ein."); D.budget = v; await DB.kvSetzen("budget", v); zu(); zeigen(); melde(v ? "Budget gespeichert" : "Budget entfernt"); },
+  ausgabe: async (f, d) => {
+    const v = eingabe(d.betrag); if (!(v > 0 && v <= 20000)) return zeigFehler(f, "Gib einen Betrag über 0 ein.");
+    const b = belegSauber({ id: neueId(), datum: d.datum, laden: d.laden, posten: [{ name: d.name.trim() || "Einkauf", preis: v }], t: Date.now() }); if (!b) return zeigFehler(f, "Prüfe Datum und Laden.");
+    zu(); S.monat = b.datum.slice(0, 7); await sichern([["belege", "put", b]]); melde(`${euro(v)} eingetragen`);
+  },
   vorlage: async (f, d) => {
     const alt = S.wahl.vorlage, name = d.name.trim(); if (!name) return;
     const l = alt ? alt.eintraege.filter((_, i) => f.elements["p" + i].checked) : S.wahl.posten.map(OHNE);
@@ -912,9 +1026,10 @@ const FORM = {
     await sichern(da ? vorratAenderung(da, m.n) : [["vorrat", "put", vorratArtikel({ id: neueId(), name, ...m, t: Date.now() })]]); $("[data-form=vorratNeu] input")?.focus();
   },
   vorrat: async (f, d) => {
-    const alt = S.wahl.vorrat, n = eingabe($("#vn").value), pk = d.packung.trim() ? eingabe(d.packung) : null;
-    if (!d.name.trim() || !(n >= 0 && n <= 999) || (pk !== null && !(pk > 0))) return zeigFehler(f, "Prüfe Name, Anzahl und Inhalt.");
-    const x = vorratArtikel({ ...alt, name: d.name, n, packung: pk, einheit: d.einheit, mhd: d.mhd, min: eingabe(d.min) || 0, laden: d.laden || "", code: alt.code, kategorie: d.kategorie, ...(n < alt.n ? { v: [...(alt.v || []), tag()] } : {}), t: Date.now() });
+    const alt = S.wahl.vorrat, pk = d.packung.trim() ? eingabe(d.packung) : null, ch = [...f.querySelectorAll(".charge")].map((z) => ({ n: eingabe($("input[inputmode]", z).value || "0"), mhd: $("input[type=date]", z).value }));
+    if (!d.name.trim() || ch.some((c) => !(c.n >= 0 && c.n <= 999)) || (pk !== null && !(pk > 0))) return zeigFehler(f, "Prüfe Name, Anzahl und Inhalt.");
+    let x = vorratArtikel(mitChargen({ ...alt, name: d.name, packung: pk, einheit: d.einheit, min: eingabe(d.min) || 0, laden: d.laden || "", code: alt.code, kategorie: d.kategorie }, ch)); const n = x.n;
+    if (n < alt.n) x = { ...x, v: [...(alt.v || []), tag()] };
     const scan = S.wahl.danach; zu(); await sichern([["vorrat", "put", x], ...(n < alt.n ? unterMindest(x) : [])]); if (scan) scannen(scan); else melde("Gespeichert");
   },
   abbuchen: async (f) => { const w = [...f.querySelectorAll("input:checked")].map((i) => D.vorrat.find((x) => x.id === i.name)); zu(); const ae = w.flatMap((x) => vorratAenderung(x, -S.abbuchen.find((y) => y.id === x.id).n)); await sichern(ae); melde(w.length ? `${w.length} Artikel abgebucht` : "Nichts abgebucht"); },
@@ -1024,7 +1139,7 @@ const AENDERN = {
     sicherungAnbieten(d);
   },
 };
-document.addEventListener("change", (e) => { if (e.target.dataset?.artikel) return listeAendern(e.target.dataset.artikel, { ok: e.target.checked }); const a = e.target.dataset?.aendern; if (a) AENDERN[a](e.target); });
+document.addEventListener("change", (e) => { if (e.target.matches?.("[data-mhdfeld]")) return e.target.value && datumGewaehlt(e.target, e.target.value); if (e.target.dataset?.artikel) return listeAendern(e.target.dataset.artikel, { ok: e.target.checked }); const a = e.target.dataset?.aendern; if (a) AENDERN[a](e.target); });
 
 /* ---------- Start ---------- */
 function installHinweis() {

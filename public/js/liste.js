@@ -36,17 +36,18 @@ export function gruppen(items) {
   for (const x of offen.sort((a, b) => kat(a) - kat(b) || a.kategorie.localeCompare(b.kategorie, "de") || a.name.localeCompare(b.name, "de"))) { const k = x.laden || "Egal wo"; if (!g.has(k)) g.set(k, []); g.get(k).push(x); }
   return [...g].sort((a, b) => (a[0] === "Egal wo") - (b[0] === "Egal wo") || a[0].localeCompare(b[0], "de"));
 }
-const zeile = (x, heute) => {
+const zeile = (x, heute, hinweis) => {
+  const alt = !x.ok && hinweis ? hinweis(x) : "";
   const vorbei = x.bis && x.bis < heute;
   const aktion = x.aktion && !vorbei ? `<small class="aktion">Aktion: ${esc(x.aktion)}${x.bis ? `, bis ${kurzDatum(x.bis)}` : ""}</small>` : vorbei ? "<small>Aktion ist abgelaufen</small>" : "";
-  return `<li class="artikel${x.ok ? " ok" : ""}"><label><input type="checkbox" data-artikel="${esc(x.id)}" ${x.ok ? "checked" : ""}><span><span class="name">${esc(x.name)}</span>${x.menge ? `<small>${esc(x.menge)}</small>` : ""}${aktion}</span></label>${x.preis ? `<span class="wert">${euro(x.preis)}</span>` : ""}${x.quelle && !vorbei && !x.ok ? `<a href="${esc(x.quelle)}" target="_blank" rel="noopener noreferrer" aria-label="Quelle zu ${esc(x.name)}">Quelle</a>` : ""}<button class="weg" data-artikelweg="${esc(x.id)}" aria-label="${esc(x.name)} entfernen"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></li>`;
+  return `<li class="artikel${x.ok ? " ok" : ""}"><label><input type="checkbox" data-artikel="${esc(x.id)}" ${x.ok ? "checked" : ""}><span><span class="name">${esc(x.name)}</span>${x.menge ? `<small>${esc(x.menge)}</small>` : ""}${aktion}${alt ? `<small>${esc(alt)}</small>` : ""}</span></label>${x.preis ? `<span class="wert">${euro(x.preis)}</span>` : ""}${x.quelle && !vorbei && !x.ok ? `<a href="${esc(x.quelle)}" target="_blank" rel="noopener noreferrer" aria-label="Quelle zu ${esc(x.name)}">Quelle</a>` : ""}<button class="weg" data-artikelweg="${esc(x.id)}" aria-label="${esc(x.name)} entfernen"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></li>`;
 };
 // Artikel eines Ladens in der Reihenfolge des Rundgangs nach Kategorie aufteilen
 export function kategorien(l) { const m = new Map(); for (const x of l) { if (!m.has(x.kategorie)) m.set(x.kategorie, []); m.get(x.kategorie).push(x); } return [...m]; }
 export const ladenWahl = (laeden, gewaehlt = "") => laeden.length ? `<select name="laden" aria-label="Laden"><option value="">Egal wo</option>${laeden.map((l) => `<option ${l === gewaehlt ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>` : "";
-export function listeHtml(items, heute) {
+export function listeHtml(items, heute, hinweis = null) {
   const g = gruppen(items), fertig = items.filter((x) => x.ok && !x.weg), offen = g.flatMap((x) => x[1]), total = offen.reduce((a, x) => a + (x.preis || 0), 0), mitPreis = offen.filter((x) => x.preis).length;
-  return `${g.map(([laden, l]) => `<section class="mahlzeit"><header><h2>${esc(laden)}</h2><span class="leise klein">${l.length} Artikel</span></header>${kategorien(l).map(([k, y]) => `<h3>${esc(k)}</h3><ul class="liste">${y.map((x) => zeile(x, heute)).join("")}</ul>`).join("")}</section>`).join("")}
+  return `${g.map(([laden, l]) => `<section class="mahlzeit"><header><h2>${esc(laden)}</h2><span class="leise klein">${l.length} Artikel</span></header>${kategorien(l).map(([k, y]) => `<h3>${esc(k)}</h3><ul class="liste">${y.map((x) => zeile(x, heute, hinweis)).join("")}</ul>`).join("")}</section>`).join("")}
     ${mitPreis ? `<p class="total"><span>${mitPreis < offen.length ? `Preis für ${mitPreis} von ${offen.length} Artikeln` : "Total, ohne Gewähr"}</span><b>${euro(total)}</b></p>` : ""}
     ${fertig.length ? `<section class="mahlzeit"><header><h2>Im Wagen</h2><button class="textknopf" data-fertigweg>Entfernen</button></header><button class="knopf zweit" style="margin:.5rem 0" data-einraeumen>In den Vorrat räumen</button><ul class="liste">${fertig.map((x) => zeile(x, heute)).join("")}</ul></section>` : ""}`;
 }

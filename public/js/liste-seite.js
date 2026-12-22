@@ -1,6 +1,6 @@
 // Seite hinter dem geteilten Link. Braucht weder App noch Konto, aber die PIN.
 import { ladenWahl, listeHtml, mergen } from "./liste.js";
-import { einraeumen, gebucht, nachkauf, aufListe, vorratArtikel, vorratHtml, vorratMergen } from "./vorrat.js";
+import { datumLeiste, einraeumen, gebucht, kurzesDatum, umdatiert, nachkauf, aufListe, vorratArtikel, vorratHtml, vorratMergen } from "./vorrat.js";
 import { gleiten, messen } from "./bewegung.js";
 import { ausOFF } from "./logik.js";
 import { ausBild, kameraStarten, normal, pruefziffer } from "./scan.js";
@@ -38,14 +38,14 @@ function aendern(id, neu) { items = items.map((x) => (x.id === id ? { ...x, ...n
 document.addEventListener("change", (e) => { const id = e.target.dataset?.artikel; if (id) aendern(id, { ok: e.target.checked }); });
 const fertig = () => { merken(); zeigen(); sync(); };
 const kaufen = (x) => { if (!aufListe(x, items)) items = mergen([...items, { id: neueId(), ...nachkauf(x), t: Date.now() }], []); };
-function buchen(id, d) {
-  vorrat = vorrat.map((x) => { if (x.id !== id) return x; const y = vorratArtikel(gebucht(x, d, tag())); if (d < 0 && y.min && y.n < y.min) kaufen(y); return y; });
+function buchen(id, d, mhd = null) {
+  vorrat = vorrat.map((x) => { if (x.id !== id) return x; const y = vorratArtikel(gebucht(x, d, tag(), Date.now(), mhd)); if (d < 0 && y.min && y.n < y.min) kaufen(y); return y; });
   fertig();
 }
 
 /* Scannen: eine Packung nach der anderen, wie in der App */
 const kamera = $("#kamera");
-let cam = null, modus = "raus", letzte = null, beschaeftigt = false;
+let cam = null, modus = "raus", letzte = null, beschaeftigt = false, rein = false, gewaehlt = "", zuvor = "";
 const sag = (t) => { const k = $("#kstatus"); if (k) k.textContent = t; };
 async function scannen(m) {
   modus = m; letzte = null;
@@ -71,7 +71,8 @@ async function gescannt(code) {
     if (modus === "raus") {
       if (!x) return sag("Dieses Produkt ist nicht im Vorrat.");
       if (x.n <= 0) return sag(`${x.name} ist laut Vorrat schon aufgebraucht.`);
-      buchen(x.id, -1);
+      const nimm = x.ch.length > 1 ? x.mhd : ""; buchen(x.id, -1); rein = false; letzte = x.id; gewaehlt = "";
+      sag(nimm ? `Ausgebucht. Nimm die Packung bis ${kurzesDatum(nimm)}.` : "Ausgebucht. Nächste Packung scannen."); return malen(true);
     } else if (x) buchen(x.id, 1);
     else {
       sag("Produkt wird gesucht …");
@@ -84,33 +85,35 @@ async function gescannt(code) {
       if (!name) { sag("Unbekanntes Produkt. Wie heißt es?"); return formular("name", "Name des Produkts", "Einbuchen", code); }
       x = vorratArtikel({ id: neueId(), code, name, n: 1, packung: p?.packung, einheit: p?.einheit, t: Date.now() }); vorrat = [...vorrat, x]; fertig();
     }
-    letzte = x.id; sag(modus === "rein" ? "Eingebucht. Nächste Packung scannen." : "Ausgebucht. Nächste Packung scannen."); malen(true);
+    if (letzte !== x.id) zuvor = ""; letzte = x.id; rein = true; gewaehlt = ""; sag("Eingebucht. Datum wählen oder weiter scannen."); malen(true);
   } finally { beschaeftigt = false; }
 }
 function malen(blitz) {
   const g = $("#gebucht"), x = vorrat.find((y) => y.id === letzte); if (!g || !x) return;
   if (blitz) { const r = $("#kamera .rahmen"); r.classList.remove("ok"); void r.offsetWidth; r.classList.add("ok"); }
-  g.innerHTML = `<div class="gebucht"><span><b>${esc(x.name)}</b>${aufListe(x, items) ? "<small>steht auf der Einkaufsliste</small>" : ""}</span><div class="stepper klein"><button data-kam="stueck" data-d="-1" aria-label="Eine weniger">−</button><b>${n1(x.n)}</b><button data-kam="stueck" data-d="1" aria-label="Eine mehr">+</button></div></div>`;
+  g.innerHTML = `<div class="gebucht"><span><b>${esc(x.name)}</b>${aufListe(x, items) ? "<small>steht auf der Einkaufsliste</small>" : ""}</span><div class="stepper klein"><button data-kam="stueck" data-d="-1" aria-label="Eine weniger">−</button><b>${n1(x.n)}</b><button data-kam="stueck" data-d="1" aria-label="Eine mehr">+</button></div></div>${rein ? datumLeiste(tag(), zuvor, gewaehlt) : ""}`;
 }
+function datumSetzen(mhd) { if (mhd === gewaehlt) return; vorrat = vorrat.map((x) => (x.id === letzte ? vorratArtikel(umdatiert(x, gewaehlt, mhd)) : x)); gewaehlt = zuvor = mhd; fertig(); malen(); }
 function formular(art, frage, knopf, code = "") {
   $("#gebucht").innerHTML = `<form class="gebucht" id="kamform" data-art="${art}" data-code="${esc(code)}"><label class="feld" style="flex:1">${frage}<input name="wert" ${art === "nummer" ? 'inputmode="numeric" maxlength="14"' : 'maxlength="100"'} autocomplete="off" required></label><button class="chip" style="background:var(--akzent);align-self:end">${knopf}</button></form>`;
   $("#kamform input").focus();
 }
 kamera.addEventListener("click", async (e) => {
+  const mw = e.target.closest("[data-mhd]"); if (mw) return datumSetzen(mw.dataset.mhd);
   const b = e.target.closest("[data-kam]"); if (!b) return;
   const k = b.dataset.kam;
   if (k === "zu") kamera.close();
   if (k === "licht") b.setAttribute("aria-pressed", await cam.licht());
   if (k === "modus") { modus = b.dataset.m; for (const x of kamera.querySelectorAll(".segment button")) x.setAttribute("aria-pressed", x === b); }
-  if (k === "stueck") { buchen(letzte, +b.dataset.d); malen(); }
+  if (k === "stueck") { buchen(letzte, +b.dataset.d, rein ? gewaehlt : null); malen(); }
   if (k === "nummer") formular("nummer", "Zahlen unter dem Strichcode", "Buchen");
 });
 kamera.addEventListener("submit", (e) => {
   e.preventDefault(); e.stopPropagation(); const f = e.target, w = f.elements.wert.value.trim(); if (!w) return;
   if (f.dataset.art === "nummer") { const c = w.replace(/\D/g, ""); if (!pruefziffer(c)) return sag("Diese Nummer stimmt nicht. Tippe alle 8 oder 13 Ziffern ab."); f.remove(); return gescannt(normal(c)); }
-  const x = vorratArtikel({ id: neueId(), code: f.dataset.code, name: w, n: 1, t: Date.now() }); vorrat = [...vorrat, x]; letzte = x.id; fertig(); sag("Eingebucht. Nächste Packung scannen."); malen(true);
+  const x = vorratArtikel({ id: neueId(), code: f.dataset.code, name: w, n: 1, t: Date.now() }); vorrat = [...vorrat, x]; letzte = x.id; rein = true; gewaehlt = zuvor = ""; fertig(); sag("Eingebucht. Datum wählen oder weiter scannen."); malen(true);
 });
-kamera.addEventListener("change", async (e) => { if (e.target.id !== "foto" || !e.target.files[0]) return; sag("Foto wird gelesen …"); const c = await ausBild(e.target.files[0]).catch(() => null); e.target.value = ""; if (c) gescannt(c); else sag("Auf dem Foto ist kein Barcode lesbar. Versuch es näher und ohne Schatten."); });
+kamera.addEventListener("change", async (e) => { if (e.target.matches("[data-mhdfeld]")) return e.target.value && datumSetzen(e.target.value); if (e.target.id !== "foto" || !e.target.files[0]) return; sag("Foto wird gelesen …"); const c = await ausBild(e.target.files[0]).catch(() => null); e.target.value = ""; if (c) gescannt(c); else sag("Auf dem Foto ist kein Barcode lesbar. Versuch es näher und ohne Schatten."); });
 document.addEventListener("click", (e) => {
   const si = e.target.closest("[data-sicht]"); if (si) { sicht = si.dataset.sicht; return zeigen(); }
   const vb = e.target.closest("[data-vorratbuchen]"), vk = e.target.closest("[data-vorratkaufen]");

@@ -2,6 +2,7 @@
 import { EMOJI, tagesAmpel } from "./ampel.js";
 import { koerperSauber, MASSE, mass, massOk } from "./koerper.js";
 import { artikel } from "./liste.js";
+import { belegSauber, letzterPreis, monat, postenSumme, preise } from "./haushalt.js";
 import { baldAb, deckung, imVorrat, inhalt, verbraucht, vorratArtikel } from "./vorrat.js";
 import { mengeText, rezeptPruefen } from "./rezept.js";
 import { n0, n1, neueId, plusTage, tag, zahl } from "./util.js";
@@ -95,13 +96,14 @@ function feldnamen(x) {
   if (!x || typeof x !== "object") return x;
   return Object.fromEntries(Object.entries(x).map(([k, v]) => [k.toLowerCase().replace(/ß/g, "ss").replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue"), feldnamen(v)]));
 }
+const euroText = (x) => `${x.toFixed(2).replace(".", ",")} €`;
 export function importPruefen(text, vorhandeneIds = new Set(), heute = tag()) {
   const fehler = [], hinweise = [];
   let o = jsonFinden(text || "");
   if (!o) return { ok: false, fehler: ["Im Text ist kein gültiges JSON. Kopiere in Claude den ganzen Code-Block."], hinweise };
   if (Array.isArray(o)) o = { eintraege: o };
   o = feldnamen(o);
-  const plan = { eintraege: [], wasser: [], gewicht: [], koerper: [], ziele: null, lebensmittel: [], rezepte: [], essensplan: [], einkauf: [], vorrat: [], einkaufErsetzen: false, loeschen: [], notiz: "" };
+  const plan = { eintraege: [], wasser: [], gewicht: [], koerper: [], ziele: null, lebensmittel: [], rezepte: [], essensplan: [], einkauf: [], vorrat: [], belege: [], einkaufErsetzen: false, loeschen: [], notiz: "" };
   const datum = (x, wo) => {
     if (x == null || x === "" || x === "heute") return heute;
     if (datumOk(x)) return x;
@@ -182,11 +184,27 @@ export function importPruefen(text, vorhandeneIds = new Set(), heute = tag()) {
     if (!a || (n != null && !(n >= 0))) { fehler.push("Vorrat: Bei einem Artikel fehlt der Name oder die Anzahl ist ungültig."); continue; }
     plan.vorrat.push({ art, n, artikel: a });
   }
+  for (const k of liste(o.kassenbon)) {
+    const d = datum(k?.datum, "Kassenbon"); if (!d) continue;
+    const wo = `Kassenbon ${String(k?.laden || "").slice(0, 40)}`.trim(), posten = [];
+    for (const [i, a] of liste(k?.artikel).entries()) {
+      const p = zahl(a?.preis), name = String(a?.name || "").trim();
+      if (!name || !Number.isFinite(p)) { fehler.push(`${wo}: Bei ${name || `Zeile ${i + 1}`} fehlt Name oder Preis.`); continue; }
+      const x = { name, preis: p, anzahl: a.anzahl == null ? 1 : zahl(a.anzahl), packung: zahl(a.packung), einheit: a.einheit, kategorie: a.kategorie }; posten.push(x);
+      if (a.in_vorrat === true && p > 0) { const v = vorratArtikel({ id: neueId(), name, n: x.anzahl > 0 ? x.anzahl : 1, packung: x.packung, einheit: x.einheit, kategorie: a.kategorie, mhd: a.mhd, t: Date.now() }); if (v) plan.vorrat.push({ art: "dazu", n: v.n, artikel: v, bon: true }); }
+    }
+    const t = k?.total == null ? null : zahl(k.total), b = belegSauber({ id: neueId(), datum: d, laden: k?.laden, total: t, posten, t: Date.now() });
+    if (!b) { fehler.push(`${wo}: Es fehlen lesbare Artikel mit Preis.`); continue; }
+    const diff = Math.round((b.total - postenSumme(b)) * 100) / 100;
+    if (Math.abs(diff) >= 0.02) hinweise.push(`${wo}: Die Artikel ergeben ${euroText(postenSumme(b))}, auf dem Bon stehen ${euroText(b.total)}. ${euroText(Math.abs(diff))} ${diff > 0 ? "fehlen" : "sind zu viel"}.`);
+    if (d > heute) hinweise.push(`${wo}: Das Datum liegt in der Zukunft.`);
+    plan.belege.push(b);
+  }
   for (const id of liste(o.loeschen)) {
     if (vorhandeneIds.has(String(id))) plan.loeschen.push(String(id)); else fehler.push(`Löschen: Eintrag „${String(id).slice(0, 20)}“ gibt es nicht.`);
   }
   if (typeof o.coach_notiz === "string") plan.notiz = o.coach_notiz.trim().slice(0, 1500);
-  const leer = !plan.eintraege.length && !plan.wasser.length && !plan.gewicht.length && !plan.koerper.length && !plan.ziele && !plan.lebensmittel.length && !plan.rezepte.length && !plan.essensplan.length && !plan.einkauf.length && !plan.vorrat.length && !plan.loeschen.length && !plan.notiz;
+  const leer = !plan.eintraege.length && !plan.wasser.length && !plan.gewicht.length && !plan.koerper.length && !plan.ziele && !plan.lebensmittel.length && !plan.rezepte.length && !plan.essensplan.length && !plan.einkauf.length && !plan.vorrat.length && !plan.belege.length && !plan.loeschen.length && !plan.notiz;
   if (leer && !fehler.length) fehler.push("Das JSON enthält nichts, was die App kennt. Prüfe, ob die Projektanweisung in Claude hinterlegt ist.");
   return { ok: !leer, plan, fehler, hinweise };
 }
@@ -226,7 +244,7 @@ export function exportFuerClaude({ tage, heute, eintraege, tagesdaten, ziele, no
 /* ---------- Sicherung ---------- */
 // Diese Einstellungen gehören zum Gerät oder sind Zugangsschlüssel und kommen nie in die Sicherung.
 export const NUR_GERAET = ["geraet", "push", "kochen", "besitzer", "liste", "kalender", "kalenderOffen", "sicherung", "briefkasten"];
-const KV_ERLAUBT = ["ziele", "notiz", "importe", "anweisung", "laeden"];
+const KV_ERLAUBT = ["ziele", "notiz", "importe", "anweisung", "laeden", "budget"];
 // Jeder Datensatz wird Feld für Feld neu aufgebaut. Unbekanntes und Ungültiges fällt weg.
 export function sicherungPruefen(d) {
   if (d?.app !== "kalorien-sicherung" || !Array.isArray(d.eintraege) || !Array.isArray(d.kv)) return null;
@@ -244,6 +262,7 @@ export function sicherungPruefen(d) {
     plan: (x) => id(x.id) && datumOk(x.datum) && mz(x.mahlzeit) && s(x.name) && { id: x.id, datum: x.datum, mahlzeit: x.mahlzeit, zeit: /^([01]\d|2[0-3]):[0-5]\d$/.test(x.zeit || "") ? x.zeit : null, name: s(x.name), rezept: s(x.rezept), portionen: z(x.portionen, 50), naehr: x.naehr ? naehr(x.naehr) : null, notiz: s(x.notiz, 300), ...(x.gegessen === true ? { gegessen: true } : {}) },
     liste: (x) => artikel(x),
     vorrat: (x) => vorratArtikel(x),
+    belege: (x) => belegSauber(x),
     vorlagen: (x) => { const l = (Array.isArray(x.eintraege) ? x.eintraege : []).slice(0, 40).filter((y) => y && s(y.name)).map(posten); return id(x.id) && s(x.name) && l.length > 0 && { id: x.id, name: s(x.name, 60), eintraege: l, mal: z(x.mal, 1e5), t: zeit(x.t) }; },
   };
   const out = { erstellt: datumOk(s(d.erstellt).slice(0, 10)) ? s(d.erstellt).slice(0, 10) : null, verworfen: 0 };
@@ -256,6 +275,7 @@ export function sicherungPruefen(d) {
     ziele: (v) => Array.isArray(v) && v.filter((x) => datumOk(x?.ab)).map((x) => ({ ab: x.ab, kcal: Math.max(KCAL_MIN, z(x.kcal, 8000) || STANDARD_ZIELE.kcal), eiweiss: z(x.eiweiss, 500) || STANDARD_ZIELE.eiweiss, kohlenhydrate: z(x.kohlenhydrate, 1200) || STANDARD_ZIELE.kohlenhydrate, fett: z(x.fett, 400) || STANDARD_ZIELE.fett, wasser_ml: z(x.wasser_ml, 8000) || STANDARD_ZIELE.wasser_ml, gewicht_kg: zn(x.gewicht_kg, 400) })),
     notiz: (v) => s(v?.text) && datumOk(v.datum) && { text: s(v.text, 1500), datum: v.datum },
     importe: (v) => Array.isArray(v) && v.filter((x) => typeof x === "string" && x.length < 40).slice(-200),
+    budget: (v) => zn(v, 100000),
     anweisung: (v) => zn(v, 1000),
     laeden: (v) => Array.isArray(v?.laeden) && { laeden: v.laeden.map((x) => s(x, 40)).filter(Boolean).slice(0, 8), plz: s(v.plz, 5).replace(/\D/g, "") },
   };
@@ -266,7 +286,7 @@ export function sicherungPruefen(d) {
 /* ---------- Essensplan und Einkauf ---------- */
 export const rezeptZu = (p, rezepte) => rezepte.find((r) => r.name.toLowerCase() === (p.rezept || p.name).toLowerCase()) || null;
 export const planNaehr = (p, rezepte) => p.naehr || rezeptZu(p, rezepte)?.naehr || null;
-export const vorratExport = (vorrat, heute) => vorrat.filter((x) => !x.weg && (x.n > 0 || x.min || verbraucht(x, heute))).map((x) => ({ name: x.name, anzahl: x.n, packung: inhalt(x) || undefined, haltbar_bis: (x.n > 0 && x.mhd) || undefined, mindestbestand: x.min || undefined, verbraucht_60_tage: verbraucht(x, heute) || undefined }));
+export const vorratExport = (vorrat, heute) => vorrat.filter((x) => !x.weg && (x.n > 0 || x.min || verbraucht(x, heute))).map((x) => ({ name: x.name, anzahl: x.n, packung: inhalt(x) || undefined, haltbar_bis: (x.n > 0 && x.mhd) || undefined, davon: x.ch.length > 1 ? x.ch.map((c) => ({ anzahl: c.n, haltbar_bis: c.mhd || "unbekannt" })) : undefined, mindestbestand: x.min || undefined, verbraucht_60_tage: verbraucht(x, heute) || undefined }));
 // Zutaten für den Plan, abzüglich dessen, was der Vorrat schon deckt
 export function zutatenAusPlan(plan, rezepte, von, bis, vorrat = []) {
   const m = new Map(), vorhanden = []; let mit = 0;
@@ -298,10 +318,20 @@ export function vorratAnfrage({ heute, vorrat, eintraege, rezepte, liste: ein, l
   const o = { heute, lieblingslaeden: laeden?.laeden || [], plz: laeden?.plz || undefined, vorrat: vorratExport(vorrat, heute), oft_gegessen_60_tage: haeufig(eintraege, heute), gespeicherte_rezepte: rezepte.map((r) => r.name), schon_auf_der_liste: ein.filter((x) => !x.ok && !x.weg).map((x) => [x.menge, x.name].filter(Boolean).join(" ")) };
   return `Schau dir meinen Vorratsschrank an. Was sollte ich auffüllen, weil ich es oft verbrauche oder esse? Begründe kurz und frag mich, bevor du sehr viel vorschlägst. Gib deine Vorschläge als "einkaufsliste" mit "ersetzen": false aus und sinnvolle Mindestbestände unter "vorrat". Sag mir auch, was ich bald aufbrauchen sollte.\n\n\`\`\`json\n${JSON.stringify(o, null, 1)}\n\`\`\``;
 }
-export function einkaufAnfrage({ heute, plan, rezepte, liste: ein, laeden, vorrat = [] }) {
+// Letzter Preis je Artikel, neueste zuerst
+export const preisExport = (belege, max) => { const l = preise(belege).sort((a, b) => b.e[0].datum.localeCompare(a.e[0].datum)).slice(0, max).map((x) => ({ name: x.name, preis: x.e[0].stueck, packung: x.e[0].packung ? `${x.e[0].packung} ${x.e[0].einheit}` : undefined, laden: x.e[0].laden, datum: x.e[0].datum })); return l.length ? l : undefined; };
+export function ausgabenAnfrage({ heute, belege, jm, vorher, budget }) {
+  const m = monat(belege, jm), v = monat(belege, vorher), o = (x) => Object.fromEntries(x);
+  return `Schau dir meine Ausgaben für Lebensmittel und Haushalt an. Was fällt dir auf, und wo könnte ich ohne großen Verzicht sparen? Höchstens drei konkrete Tipps.\n\n\`\`\`json\n${JSON.stringify({ heute, monat: jm, total: m.total, budget: budget || undefined, nach_kategorie: o(m.kategorien), nach_laden: o(m.laeden), vormonat: v.belege.length ? { total: v.total, nach_kategorie: o(v.kategorien) } : undefined, preise: preise(m.belege).map((x) => ({ name: x.name, kaeufe: x.e.map((e) => ({ datum: e.datum, laden: e.laden, preis: e.stueck, packung: e.packung ? `${e.packung} ${e.einheit}` : undefined })) })).slice(0, 120) }, null, 1)}\n\`\`\``;
+}
+export const kochAnfrage = ({ heute, vorrat, rezepte, ziele, eintraege }) => {
+  const z = zieleAm(ziele, heute), s = summe(eintraege.filter((e) => e.datum === heute));
+  return `Was kann ich mit meinem Vorrat kochen? Nimm zuerst, was bald abläuft, und so wenig zusätzliche Zutaten wie möglich. Schlage mir drei Ideen in je einem Satz vor. Wenn ich eine auswähle, gib das Rezept aus.\n\n\`\`\`json\n${JSON.stringify({ heute, vorrat: vorratExport(vorrat, heute), gespeicherte_rezepte: rezepte.map((r) => r.name), heute_uebrig: { kcal: Math.round(z.kcal - s.kcal), eiweiss: Math.round(z.eiweiss - s.eiweiss) } }, null, 1)}\n\`\`\``;
+};
+export function einkaufAnfrage({ heute, plan, rezepte, liste: ein, laeden, vorrat = [], belege = [] }) {
   const bis = plusTage(heute, 6), kommend = plan.filter((p) => p.datum >= heute && p.datum <= bis && !p.gegessen && p.portionen);
-  const o = { heute, lieblingslaeden: laeden?.laeden || [], plz: laeden?.plz || undefined, essensplan: kommend.map((p) => ({ datum: p.datum, name: p.name, portionen: p.portionen, rezept_gespeichert: !!rezeptZu(p, rezepte) })), im_vorrat: vorratExport(vorrat, heute), zutaten_aus_rezepten: zutatenAusPlan(plan, rezepte, heute, bis).zutaten.map((z) => [z.menge, z.name].filter(Boolean).join(" ")), schon_auf_der_liste: ein.filter((x) => !x.ok && !x.weg).map((x) => [x.menge, x.name].filter(Boolean).join(" ")) };
-  return `Erstelle meine Einkaufsliste für die nächsten 7 Tage. Suche im Web nach den Aktionen dieser Woche in meinen Lieblingsläden und verteile die Artikel sinnvoll. Gib das Ergebnis als "einkaufsliste" mit "ersetzen": true aus und übernimm auch, was schon auf der Liste steht. Was im Vorrat reicht, kommt nicht auf die Liste.\n\n\`\`\`json\n${JSON.stringify(o, null, 1)}\n\`\`\``;
+  const o = { heute, lieblingslaeden: laeden?.laeden || [], plz: laeden?.plz || undefined, essensplan: kommend.map((p) => ({ datum: p.datum, name: p.name, portionen: p.portionen, rezept_gespeichert: !!rezeptZu(p, rezepte) })), im_vorrat: vorratExport(vorrat, heute), letzte_preise: preisExport(belege, 80), zutaten_aus_rezepten: zutatenAusPlan(plan, rezepte, heute, bis).zutaten.map((z) => [z.menge, z.name].filter(Boolean).join(" ")), schon_auf_der_liste: ein.filter((x) => !x.ok && !x.weg).map((x) => [x.menge, x.name].filter(Boolean).join(" ")) };
+  return `Erstelle meine Einkaufsliste für die nächsten 7 Tage. Suche im Web nach den Aktionen dieser Woche in meinen Lieblingsläden und verteile die Artikel sinnvoll. Vergleiche mit letzte_preise, ob eine Aktion wirklich günstig ist. Gib das Ergebnis als "einkaufsliste" mit "ersetzen": true aus und übernimm auch, was schon auf der Liste steht. Was im Vorrat reicht, kommt nicht auf die Liste.\n\n\`\`\`json\n${JSON.stringify(o, null, 1)}\n\`\`\``;
 }
 
 /* ---------- Abend-Zusammenfassung ---------- */
@@ -322,7 +352,7 @@ export function zusammenfassung(eintraege, tagesdaten, z) {
 }
 
 /* ---------- Projektanweisung für Claude ---------- */
-export const ANWEISUNG_VERSION = 6;
+export const ANWEISUNG_VERSION = 7;
 export const PROJEKTANWEISUNG = `Du bist mein persönlicher Ernährungscoach. Ich führe mein Tagebuch in einer eigenen Kalorien-App auf dem iPhone. Du kannst die App nicht direkt lesen oder beschreiben: Ich kopiere dir meinen Stand als JSON, und du antwortest mit JSON, das ich in der App einfüge.
 
 SO ARBEITEST DU
@@ -346,7 +376,14 @@ VORRATSSCHRANK
 - Verwende bei Rezepten und im Essensplan zuerst Vorräte, vor allem was bald abläuft (haltbar_bis). Sag mir in einem Satz, was davon du einplanst.
 - Zieh den Vorrat von der Einkaufsliste ab. Reicht er nicht ganz, setze nur die fehlende Menge auf die Liste.
 - Fällt dir auf, dass etwas oft verbraucht wird (verbraucht_60_tage, oft_gegessen_60_tage) und knapp ist, schlage vor, es aufzufüllen, am besten wenn es gerade im Angebot ist. Schlage auch einen Mindestbestand vor.
-- Schicke ich dir ein Foto vom Einkauf oder Kassenbon, gib die haltbaren und gekühlten Lebensmittel unter "vorrat" zum Einbuchen aus.
+- Schicke ich dir ein Foto vom Einkauf ohne Kassenzettel, gib die Lebensmittel unter "vorrat" zum Einbuchen aus.
+
+HAUSHALTSBUCH
+- Schicke ich dir ein Foto vom Kassenzettel, lies jede Zeile und gib alles unter "kassenbon" aus. Nicht zusätzlich unter "vorrat", sonst wird doppelt gebucht.
+- preis ist der bezahlte Betrag der ganzen Zeile in Euro, nach Abzug von Rabatten, die zu dieser Zeile gehören. Rabatte auf den ganzen Einkauf werden eine eigene Zeile mit negativem Preis. Pfand ist eine eigene Zeile, Leergut ist negativ.
+- Löse Abkürzungen auf und nimm verständliche Namen ohne Marke in Großbuchstaben, zum Beispiel "Rote Linsen Bio" statt "BIO LINSEN RT 500". Verwende bei Bekanntem denselben Namen wie in meinem Vorrat, damit ich Preise vergleichen kann.
+- in_vorrat ist true bei allem, was ich zu Hause lagere, und false bei Pfand, Tüten und Dingen zum Sofortessen.
+- total ist die Summe laut Bon. Prüfe, ob deine Zeilen sie ergeben. Ist etwas nicht lesbar, rate nicht, sondern sag mir, welche Zeile fehlt.
 
 ESSENSPLAN UND EINKAUF
 - Einen Essensplan gibst du unter "essensplan" aus, passend zu meinen Zielen, Vorlieben und Allergien. Frage beim ersten Mal, für wie viele Personen ich koche und an welchen Tagen ich wenig Zeit habe. Plane Reste ein.
@@ -407,6 +444,13 @@ Die Felder gelten auch für das Werkzeug. Ohne Werkzeug gib immer genau einen Co
   "vorrat": [
     { "name": "Rote Linsen", "aktion": "dazu", "anzahl": 2, "packung": 500, "einheit": "g", "kategorie": "Vorrat", "mhd": "2027-05-31" },
     { "name": "Haferflocken", "aktion": "setzen", "mindestbestand": 2 }
+  ],
+  "kassenbon": [
+    { "datum": "2026-01-31", "laden": "Rewe", "total": 5.52, "artikel": [
+      { "name": "Rote Linsen", "anzahl": 2, "packung": 500, "einheit": "g", "preis": 3.38, "kategorie": "Vorrat", "in_vorrat": true },
+      { "name": "Naturjoghurt", "anzahl": 1, "packung": 500, "einheit": "g", "preis": 1.89, "kategorie": "Milchprodukte und Eier", "in_vorrat": true },
+      { "name": "Pfand", "preis": 0.25 }
+    ] }
   ],
   "loeschen": [ "id-eines-eintrags" ],
   "coach_notiz": "Kurzer Tipp, der in der App angezeigt wird."
