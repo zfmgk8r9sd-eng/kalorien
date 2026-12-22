@@ -225,7 +225,7 @@ export function exportFuerClaude({ tage, heute, eintraege, tagesdaten, ziele, no
 
 /* ---------- Sicherung ---------- */
 // Diese Einstellungen gehören zum Gerät oder sind Zugangsschlüssel und kommen nie in die Sicherung.
-export const NUR_GERAET = ["geraet", "push", "kochen", "besitzer", "liste", "kalender", "kalenderOffen"];
+export const NUR_GERAET = ["geraet", "push", "kochen", "besitzer", "liste", "kalender", "kalenderOffen", "sicherung"];
 const KV_ERLAUBT = ["ziele", "notiz", "importe", "anweisung", "laeden"];
 // Jeder Datensatz wird Feld für Feld neu aufgebaut. Unbekanntes und Ungültiges fällt weg.
 export function sicherungPruefen(d) {
@@ -234,14 +234,17 @@ export function sicherungPruefen(d) {
   const id = (x) => typeof x === "string" && /^[a-zA-Z0-9]{1,40}$/.test(x), mz = (x) => ["fruehstueck", "mittag", "abend", "snack"].includes(x), zeit = (x) => (typeof x === "number" && x > 0 && x < 1e14 ? x : 0);
   const naehr = (x) => ({ kcal: z(x?.kcal, 20000), eiweiss: z(x?.eiweiss), kohlenhydrate: z(x?.kohlenhydrate), fett: z(x?.fett) });
   const produkt = (x) => ({ code: s(x.code, 60), name: s(x.name), marke: s(x.marke), ...naehr(x), portion: zn(x.portion), packung: zn(x.packung), einheit: x.einheit === "ml" ? "ml" : "g", ...(x.quelle ? { quelle: s(x.quelle, 20) } : {}) });
+  // Inhalt eines Eintrags ohne Tag und Mahlzeit, auch für Favoriten
+  const posten = (x) => ({ name: s(x.name), menge: s(x.menge, 60), ...naehr(x), ...(x.quelle ? { quelle: s(x.quelle, 20) } : {}), ...(x.lm && z(x.g) ? { g: z(x.g), lm: produkt(x.lm), ...(z(x.stueck, 99) ? { stueck: x.stueck } : {}) } : {}), ...(x.rz && id(x.rz.id) ? { anzahl: z(x.anzahl, 50) || 1, rz: { id: x.rz.id, name: s(x.rz.name), naehr: naehr(x.rz.naehr) } } : {})  });
   const FORM = {
-    eintraege: (x) => id(x.id) && datumOk(x.datum) && mz(x.mahlzeit) && s(x.name) && { id: x.id, datum: x.datum, mahlzeit: x.mahlzeit, name: s(x.name), menge: s(x.menge, 60), ...naehr(x), erstellt: zeit(x.erstellt), ...(x.quelle ? { quelle: s(x.quelle, 20) } : {}), ...(x.offen === true && /^\d{6,14}$/.test(x.code) ? { offen: true, code: x.code } : {}), ...(x.lm && z(x.g) ? { g: z(x.g), lm: produkt(x.lm), ...(z(x.stueck, 99) ? { stueck: x.stueck } : {}) } : {}), ...(x.rz && id(x.rz.id) ? { anzahl: z(x.anzahl, 50) || 1, rz: { id: x.rz.id, name: s(x.rz.name), naehr: naehr(x.rz.naehr) } } : {}) },
+    eintraege: (x) => id(x.id) && datumOk(x.datum) && mz(x.mahlzeit) && s(x.name) && { id: x.id, datum: x.datum, mahlzeit: x.mahlzeit, ...posten(x), erstellt: zeit(x.erstellt), ...(x.offen === true && /^\d{6,14}$/.test(x.code) ? { offen: true, code: x.code } : {}) },
     tage: (x) => datumOk(x.datum) && { datum: x.datum, wasser: z(x.wasser, 50000), gewicht: zn(x.gewicht, 400), ...(x.koerper && Object.keys(koerperSauber(x.koerper)).length ? { koerper: koerperSauber(x.koerper) } : {}) },
     produkte: (x) => s(x.code) && s(x.name) && produkt(x),
     rezepte: (x) => id(x.id) && s(x.name) && Array.isArray(x.zutaten) && Array.isArray(x.schritte) && x.schritte.length > 0 && { id: x.id, name: s(x.name), beschreibung: s(x.beschreibung, 500), portionen: z(x.portionen, 50) || 2, zeit: zn(x.zeit, 2880), naehr: x.naehr ? naehr(x.naehr) : null, zutaten: x.zutaten.slice(0, 80).map((y) => ({ id: s(y?.id, 20), menge: zn(y?.menge), einheit: s(y?.einheit, 20), name: s(y?.name) })), schritte: x.schritte.slice(0, 60).map((y) => ({ titel: s(y?.titel, 80), text: s(y?.text, 2000), timer: zn(y?.timer, 43200) })), tipps: s(x.tipps, 1500) },
     plan: (x) => id(x.id) && datumOk(x.datum) && mz(x.mahlzeit) && s(x.name) && { id: x.id, datum: x.datum, mahlzeit: x.mahlzeit, zeit: /^([01]\d|2[0-3]):[0-5]\d$/.test(x.zeit || "") ? x.zeit : null, name: s(x.name), rezept: s(x.rezept), portionen: z(x.portionen, 50), naehr: x.naehr ? naehr(x.naehr) : null, notiz: s(x.notiz, 300), ...(x.gegessen === true ? { gegessen: true } : {}) },
     liste: (x) => artikel(x),
     vorrat: (x) => vorratArtikel(x),
+    vorlagen: (x) => { const l = (Array.isArray(x.eintraege) ? x.eintraege : []).slice(0, 40).filter((y) => y && s(y.name)).map(posten); return id(x.id) && s(x.name) && l.length > 0 && { id: x.id, name: s(x.name, 60), eintraege: l, mal: z(x.mal, 1e5), t: zeit(x.t) }; },
   };
   const out = { erstellt: datumOk(s(d.erstellt).slice(0, 10)) ? s(d.erstellt).slice(0, 10) : null, verworfen: 0 };
   for (const [k, f] of Object.entries(FORM)) {

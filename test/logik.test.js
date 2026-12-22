@@ -6,6 +6,8 @@ import { mengeText, rezeptEintrag, rezeptFuerClaude, schrittTeile, uhrText } fro
 import { kalender } from "../public/js/ics.js";
 import { gruppen, kategorien, listeHtml, listeText, mergen } from "../public/js/liste.js";
 import { eingabe, zahl } from "../public/js/util.js";
+import * as T from "../public/js/tresor.js";
+import { behalten } from "../src/behalten.js";
 import * as V from "../public/js/vorrat.js";
 import { naechsterTermin } from "../src/zeit.js";
 
@@ -160,4 +162,18 @@ test("Vorrat: Rezepte, Einkauf aus Plan, Abbuchen, Einräumen", () => {
   assert.deepEqual(e.vorrat.map((x) => [x.name, x.n, x.packung]), [["Rote Linsen", 3, 500], ["Reis", 1, 1000]]); assert.equal(e.liste.length, 2); assert.ok(e.liste.every((x) => x.weg));
   const p = importPruefen(PROJEKTANWEISUNG, new Set(["id-eines-eintrags"]), H).plan.vorrat; assert.deepEqual(p.map((x) => [x.art, x.n, x.artikel.min]), [["dazu", 2, 0], ["setzen", null, 2]]);
   assert.equal(sicherungPruefen({ app: "kalorien-sicherung", eintraege: [], kv: [], vorrat: [l, { id: "x" }] }).vorrat.length, 1);
+});
+
+test("Sicherung: verschlüsselt, komprimiert, falsches Passwort und Manipulation scheitern", async () => {
+  const salz = T.zufallHex(16), k = await T.schluesselAus("richtig-gutes-passwort", salz, 100000), daten = { a: "Käsespätzle ".repeat(500), n: [1, 2] };
+  const b = await T.packen(daten, k); assert.ok(b.length < 1000); assert.ok(!Buffer.from(b).includes("spätzle")); assert.deepEqual(await T.entpacken(b, await T.schluesselAus("richtig-gutes-passwort", salz, 100000)), daten);
+  await assert.rejects(T.entpacken(b, await T.schluesselAus("falsch", salz, 100000))); const m = b.slice(); m[40] ^= 1; await assert.rejects(T.entpacken(m, k)); assert.equal(k.extractable, false);
+});
+test("Sicherung: 7 Tage und je ein Stand aus älteren Monaten bleiben, pro Gerät getrennt", () => {
+  const l = []; for (let i = 0; i < 300; i++) for (const quelle of ["a", "b"]) l.push({ quelle, datum: new Date(Date.UTC(2026, 11, 22 - i)).toISOString().slice(0, 10), zeit: 1e9 - i });
+  const a = behalten(l).filter((x) => x.quelle === "a").map((x) => x.datum); assert.equal(a.slice(0, 7).at(-1), "2026-12-16"); assert.deepEqual(a.slice(7, 10), ["2026-11-30", "2026-10-31", "2026-09-30"]); assert.equal(a.length, 14); assert.equal(behalten(l).length, 28);
+});
+test("Favoriten überstehen die Sicherung", () => {
+  const v = { id: "abcd", name: "Mein Frühstück", eintraege: [{ name: "Brot", menge: "2 Scheiben", kcal: 200, eiweiss: 8, kohlenhydrate: 40, fett: 2 }], mal: 3, t: 5 };
+  assert.deepEqual(sicherungPruefen({ app: "kalorien-sicherung", eintraege: [], kv: [], vorlagen: [v, { id: "x", name: "leer", eintraege: [] }] }).vorlagen, [v]); assert.ok(NUR_GERAET.includes("sicherung"));
 });

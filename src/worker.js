@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { neueVapidSchluessel, sendePush } from "./webpush.js";
+import { behalten } from "./behalten.js";
 import { naechsterTermin } from "./zeit.js";
 import { kalender, planPruefen } from "../public/js/ics.js";
 import { mergen } from "../public/js/liste.js";
@@ -49,6 +50,24 @@ export default {
     }
     const besitzer = () => server.pruefen(req.headers.get("X-Besitzer") || "");
     const CODE = { fehler: "Server-Code nötig", code: true };
+
+    // Verschlüsselte Sicherungen
+    if (url.pathname === "/api/tresor" || /^\/api\/tresor\/[0-9a-f]{16}$/.test(url.pathname)) {
+      if (!(await besitzer())) return json(CODE, 401);
+      const tresor = env.TRESOR.get(env.TRESOR.idFromName("tresor")), id = url.pathname.split("/")[3], p = url.searchParams;
+      if (req.method === "GET" && !id) return json({ staende: await tresor.liste() });
+      if (req.method === "GET") { const b = await tresor.lesen(id); return b ? new Response(b, { headers: { "Content-Type": "application/octet-stream", "Cache-Control": "no-store" } }) : json({ fehler: "Nicht gefunden" }, 404); }
+      if (req.headers.get("Origin") !== url.origin || id) return json({ fehler: "Nicht erlaubt" }, 403);
+      if (!/^[0-9a-f]{16}$/.test(p.get("quelle") || "")) return json({ fehler: "Ungültig" }, 400);
+      if (req.method === "DELETE") { await tresor.loeschen(p.get("quelle")); return json({ ok: true }); }
+      if (req.method === "PUT") {
+        const runden = Number(p.get("runden")), b = await req.arrayBuffer();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(p.get("datum") || "") || !/^[0-9a-f]{32}$/.test(p.get("salz") || "") || !(runden >= 100000 && runden <= 5000000) || b.byteLength < 30) return json({ fehler: "Ungültig" }, 400);
+        if (b.byteLength > 12e6) return json({ fehler: "Zu groß" }, 413);
+        return json(await tresor.speichern({ quelle: p.get("quelle"), datum: p.get("datum"), salz: p.get("salz"), runden }, b));
+      }
+      return json({ fehler: "Nicht erlaubt" }, 405);
+    }
 
     // PIN gegen ein Zugangs-Token tauschen
     const pin = url.pathname.match(/^\/api\/liste\/([0-9a-f]{32})\/pin$/);
@@ -168,6 +187,28 @@ export class Server extends DurableObject {
     const c = await this.gueltig(), t = await hash(token);
     return !!c && ((await this.ctx.storage.get("geraete")) ?? []).some((g) => g.t === t && g.c === c.hash);
   }
+}
+
+const STUECK = 1e6; // ein Wert darf höchstens 2 MB gross sein
+export class Tresor extends DurableObject {
+  async liste() { return ((await this.ctx.storage.get("staende")) ?? []).sort((a, b) => b.zeit - a.zeit); }
+  async speichern(meta, buf) {
+    const id = crypto.randomUUID().replace(/-/g, "").slice(0, 16), teile = Math.ceil(buf.byteLength / STUECK), alt = (await this.ctx.storage.get("staende")) ?? [];
+    for (let i = 0; i < teile; i++) await this.ctx.storage.put(`${id}:${i}`, buf.slice(i * STUECK, (i + 1) * STUECK));
+    // Erst wenn der neue Stand vollständig liegt, fällt der alte vom selben Tag weg
+    const neu = behalten([...alt.filter((s) => !(s.quelle === meta.quelle && s.datum === meta.datum)), { ...meta, id, teile, groesse: buf.byteLength, zeit: Date.now() }]);
+    await this.ctx.storage.put("staende", neu);
+    await this.aufraeumen(alt.filter((s) => !neu.some((n) => n.id === s.id)));
+    return { id };
+  }
+  async aufraeumen(weg) { for (const s of weg) await this.ctx.storage.delete(Array.from({ length: s.teile }, (_, i) => `${s.id}:${i}`)); }
+  async lesen(id) {
+    const s = (await this.liste()).find((x) => x.id === id); if (!s) return null;
+    const out = new Uint8Array(s.groesse);
+    for (let i = 0; i < s.teile; i++) { const t = await this.ctx.storage.get(`${id}:${i}`); if (!t) return null; out.set(new Uint8Array(t), i * STUECK); }
+    return out.buffer;
+  }
+  async loeschen(quelle) { const alt = await this.liste(), neu = alt.filter((s) => s.quelle !== quelle); await this.ctx.storage.put("staende", neu); await this.aufraeumen(alt.filter((s) => s.quelle === quelle)); }
 }
 
 // Pro geteilter Liste oder Kalender-Abo ein Objekt

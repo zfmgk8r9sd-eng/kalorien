@@ -241,6 +241,10 @@ section > ol.schritte { margin-top: 0.25rem; }
 
 .kochbanner { display: flex; align-items: center; gap: 0.625rem; } .kochbanner .knopf { flex: 1; }
 
+.titelzeile { display: flex; align-items: center; justify-content: space-between; }
+.tint { color: var(--akzent-text); font-weight: 550; }
+.liste small.kurz { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .liste button > span { min-width: 0; }
+
 /* Vorratsschrank */
 .vorrat { display: flex; align-items: center; gap: 0.75rem; }
 .liste .vorrat > button:first-child, .liste li.vorrat > button:first-child { flex: 1; width: auto; min-width: 0; }
