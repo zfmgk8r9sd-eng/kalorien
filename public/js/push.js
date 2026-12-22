@@ -5,7 +5,7 @@ import { tag } from "./util.js";
 export const pushMoeglich = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 let schluessel;
 
-async function geraet() {
+export async function geraet() {
   let id = await kv("geraet");
   if (!id) { id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join(""); await kvSetzen("geraet", id); }
   return id;

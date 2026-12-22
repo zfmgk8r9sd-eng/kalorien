@@ -1,5 +1,5 @@
 // Bei jeder Änderung an der App VERSION erhöhen, dann laden die Handys die neue Fassung.
-const VERSION = "1.8.0";
+const VERSION = "1.8.1";
 const CACHE = "app-" + VERSION;
 const DATEIEN = [
   "/", "/app.css", "/manifest.webmanifest",
@@ -33,11 +33,12 @@ const tag = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.
 // Die App legt nach jeder Änderung die fertige Zusammenfassung hier ab. So braucht der Push
 // weder Internetdaten noch die Datenbank, und deine Einträge verlassen das Handy nicht.
 self.addEventListener("push", (e) => {
-  // Koch-Timer: Text aus der Nachricht zeigen statt der Tagesbilanz
-  let timer = null;
-  try { const d = e.data?.json(); if (d?.art === "timer") timer = d.notification; } catch { /* keine Daten */ }
+  // Koch-Timer und Briefkasten: Text aus der Nachricht zeigen statt der Tagesbilanz
+  let timer = null, art = "timer";
+  try { const d = e.data?.json(); if (["timer", "post"].includes(d?.art)) { timer = d.notification; art = d.art; } } catch { /* keine Daten */ }
   if (!timer && e.notification?.title?.startsWith("Koch-Timer")) timer = e.notification;
-  if (timer) return e.waitUntil(self.registration.showNotification(timer.title, { body: timer.body, icon: "/icons/icon-192.png", tag: "timer", lang: "de", data: { typ: "kochen" } }));
+  if (!timer && e.notification?.title?.startsWith("Neuer Vorschlag")) { timer = e.notification; art = "post"; }
+  if (timer) return e.waitUntil(self.registration.showNotification(timer.title, { body: timer.body, icon: "/icons/icon-192.png", tag: art, lang: "de", data: { typ: art === "post" ? "post" : "kochen", url: art === "post" ? "/?ansicht=post" : "/?ansicht=kochen" } }));
   e.waitUntil((async () => {
     let titel = "Heute noch nichts eingetragen", text = "Magst du dein Essen von heute noch nachtragen?";
     try {
@@ -53,6 +54,6 @@ self.addEventListener("notificationclick", (e) => {
   e.waitUntil((async () => {
     const [c] = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     if (c) { c.postMessage({ typ: e.notification.data?.typ || "heute" }); return c.focus(); }
-    return self.clients.openWindow("/?ansicht=heute");
+    return self.clients.openWindow(e.notification.data?.url || "/?ansicht=heute");
   })());
 });

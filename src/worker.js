@@ -30,7 +30,7 @@ function zoneGueltig(z) {
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
     // Kalender-Abo: nur lesen, die Adresse ist geheim
     const kal = url.pathname.match(/^\/kalender\/([0-9a-f]{32})\.ics$/);
@@ -50,6 +50,8 @@ export default {
           const r = einwurfPruefen(args, an.zone);
           if (!r.daten) return { fehler: true, text: `Nichts abgelegt. Bitte korrigieren und noch einmal senden:\n- ${r.fehler.join("\n- ")}` };
           if (!(await kasten.einwerfen(ein[1], await einwerfen(r.daten, an.pub)))) return { fehler: true, text: "Der Briefkasten ist voll. Der Nutzer soll zuerst in der App die offenen Vorschläge bestätigen oder verwerfen." };
+          const geraet = await kasten.geraet();
+          if (geraet) ctx.waitUntil(env.ERINNERUNG.get(env.ERINNERUNG.idFromName(geraet)).neuePost(uebersicht(r.plan)));
           return { text: `Abgelegt: ${uebersicht(r.plan)}. Noch nicht eingetragen: Der Nutzer muss es in der App bestätigen.${r.hinweise.length ? `\nHinweise:\n- ${r.hinweise.join("\n- ")}` : ""}` };
         },
       });
@@ -72,7 +74,12 @@ export default {
     if (brief) {
       if (!(await besitzer())) return json(CODE, 401);
       const kasten = env.BRIEFKASTEN.get(env.BRIEFKASTEN.idFromName("briefkasten"));
-      if (req.method === "GET") return json(await kasten.abholen());
+      if (req.method === "GET") {
+        // Das iPhone sagt bei jedem Abholen, ob und wo es benachrichtigt werden möchte
+        const g = req.headers.get("X-Geraet");
+        if (g === "aus" || /^[0-9a-f]{32}$/.test(g || "")) await kasten.melden(g === "aus" ? null : g);
+        return json(await kasten.abholen());
+      }
       if (req.headers.get("Origin") !== url.origin) return json({ fehler: "Nicht erlaubt" }, 403);
       if (req.method === "DELETE") { if (brief[1]) await kasten.entfernen(brief[1]); else await kasten.abschalten(); return json({ ok: true }); }
       if (req.method === "PUT" && !brief[1]) {
@@ -255,6 +262,8 @@ export class Briefkasten extends DurableObject {
     return { token };
   }
   async angaben(token) { const k = await this.ctx.storage.get("kasten"); return k && k.token === token ? { pub: k.pub, zone: k.zone } : null; }
+  async geraet() { return (await this.ctx.storage.get("geraet")) ?? null; }
+  async melden(g) { if (g !== (await this.geraet())) await this.ctx.storage.put("geraet", g); }
   async post() { return [...(await this.ctx.storage.list({ prefix: "post:" })).values()].sort((a, b) => a.zeit - b.zeit); }
   async leeren(post) { if (post.length) await this.ctx.storage.delete(post.map((p) => `post:${p.id}`)); }
   async einwerfen(token, daten) {
@@ -362,6 +371,7 @@ export class Erinnerung extends DurableObject {
     if (!(await this.ctx.storage.get("anmeldung"))) return { ok: false, status: 0 };
     return this.senden("test");
   }
+  async neuePost(text) { if (await this.ctx.storage.get("anmeldung")) await this.wiederholt("post", text); }
   async alarm(info) {
     const a = await this.ctx.storage.get("anmeldung");
     if (!a) return;
@@ -377,19 +387,23 @@ export class Erinnerung extends DurableObject {
     if (faellig.length) await this.wiederholt("timer");
     if (abendFaellig) await this.wiederholt("abend");
   }
-  async wiederholt(art) {
+  async wiederholt(art, text) {
     for (let versuch = 0; versuch < 3; versuch++) {
-      const r = await this.senden(art);
+      const r = await this.senden(art, text);
       if (r.ok || r.abgelaufen) return;
       await new Promise((f) => setTimeout(f, 2000 * (versuch + 1)));
     }
   }
-  async senden(art) {
+  async senden(art, text) {
     const a = await this.ctx.storage.get("anmeldung");
     const vapid = await this.ctx.storage.get("vapid");
     // Deklaratives Format (ab iOS 18.4): Scheitert der Service Worker, zeigt iOS diesen Text.
     // Normalerweise ersetzt ihn der Service Worker durch die Zusammenfassung vom Gerät.
-    const nachricht = art === "timer" ? {
+    const nachricht = art === "post" ? {
+      web_push: 8030,
+      notification: { title: "Neuer Vorschlag von Claude", body: `${text}. Tippe hier zum Bestätigen.`, navigate: `${a.origin}/?ansicht=post`, lang: "de" },
+      art,
+    } : art === "timer" ? {
       web_push: 8030,
       notification: { title: "Koch-Timer ist fertig", body: "Tippe hier, um weiterzukochen.", navigate: `${a.origin}/?ansicht=kochen`, lang: "de" },
       art,

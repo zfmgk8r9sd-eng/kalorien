@@ -18,7 +18,7 @@ import { mengeText, portionenText, rezeptEintrag, rezeptFuerClaude, schrittTeile
 import { ausBild, kameraStarten, normal, pruefziffer } from "./scan.js";
 import { datumText, esc, MAHLZEITEN, mahlzeitName, n0, n1, neueId, plusTage, tag, tagName, eingabe, feldwert } from "./util.js";
 
-const VERSION = "1.8.0";
+const VERSION = "1.8.1";
 const $ = (s, w = document) => w.querySelector(s);
 const ansicht = $("#ansicht"), tabs = $("#tabs"), blatt = $("#blatt"), kamera = $("#kamera");
 
@@ -260,7 +260,7 @@ async function postHolen() {
   const k = D.briefkasten; if (!k || holtPost || !navigator.onLine || !D.besitzer) return;
   holtPost = true;
   try {
-    const erledigt = k.erledigt || [], r = await Server.ruf("/api/briefkasten");
+    const erledigt = k.erledigt || [], r = await Server.ruf("/api/briefkasten", "GET", undefined, { "X-Geraet": D.push?.aktiv && k.melden !== false ? await Push.geraet() : "aus" });
     if (r.token !== k.token || r.pub !== k.pub) { await DB.kvSetzen("briefkasten", null); D.briefkasten = null; D.post = []; return zeigen(); } // auf einem anderen Gerät neu eingerichtet
     // Was hier schon entschieden wurde, aber offline blieb, jetzt vom Server löschen
     for (const id of erledigt) await Server.ruf(`/api/briefkasten/${id}`, "DELETE");
@@ -271,6 +271,7 @@ async function postHolen() {
     const neu = post.filter((p) => !D.post.some((x) => x.id === p.id)).length, anders = neu || post.length !== D.post.length; D.post = post;
     if (anders && !blatt.open && !kamera.open && !$("#kochen").open && ["heute", "coach"].includes(S.tab)) zeigen();
     if (neu && !["heute", "coach"].includes(S.tab)) melde("Claude hat etwas eingeworfen", "Ansehen", postOeffnen);
+    if (S.postGewuenscht && D.post.length && !kamera.open && !$("#kochen").open) { S.postGewuenscht = false; postOeffnen(); }
   } catch (e) { if (e.name === "CodeFehlt") await laden(); } finally { holtPost = false; }
 }
 async function postErledigt(id) {
@@ -285,12 +286,12 @@ function briefkastenKarte() {
   return `<section class="stapel"><h2>Briefkasten für Claude</h2>${D.briefkasten ? '<p class="leise klein">Eingerichtet. Claude wirft Vorschläge ein, sie erscheinen hier und unter „Heute“. Eingetragen wird nur, was du bestätigst.</p><button class="knopf zweit" data-tun="briefkasten">Verwalten</button>' : '<p class="leise klein">Damit legt Claude Mahlzeiten, Rezepte und Listen direkt in die App, ohne Kopieren. Du bestätigst jeden Vorschlag. Dein Tagebuch kann Claude darüber nicht lesen.</p><button class="knopf zweit" data-tun="briefkasten">Einrichten</button>'}</section>`;
 }
 function briefkastenBlatt() {
-  oeffne("Briefkasten für Claude", D.briefkasten ? `<ol class="schritte"><li>Kopiere die Adresse.</li><li>Öffne im Browser claude.ai/customize/connectors, tippe auf „Add“ und „Add custom connector“.</li><li>Füge die Adresse ein, tippe auf „Continue“, nenne ihn „Kalorien-App“, wähle „No sign-in“ und tippe auf „Add“.</li><li>Schalte den Connector im Chat über + ein.</li><li>Kopiere die neue Projektanweisung in dein Projekt.</li></ol><button class="knopf" data-tun="eingangKopieren">Adresse kopieren</button><p class="leise klein">Behandle die Adresse wie ein Passwort. Wer sie kennt, kann dir Vorschläge einwerfen, aber nichts lesen und nichts eintragen.</p><button class="knopf zweit" data-tun="eingangNeu">Neue Adresse erstellen</button><button class="knopf text" data-tun="briefkastenAus">Briefkasten abschalten</button>`
+  oeffne("Briefkasten für Claude", D.briefkasten ? `<ol class="schritte"><li>Kopiere die Adresse.</li><li>Öffne im Browser claude.ai/customize/connectors, tippe auf „Add“ und „Add custom connector“.</li><li>Füge die Adresse ein, tippe auf „Continue“, nenne ihn „Kalorien-App“, wähle „No sign-in“ und tippe auf „Add“.</li><li>Schalte den Connector im Chat über + ein.</li><li>Kopiere die neue Projektanweisung in dein Projekt.</li></ol><button class="knopf" data-tun="eingangKopieren">Adresse kopieren</button><label class="schalter">Mitteilung bei neuen Vorschlägen<input type="checkbox" switch data-aendern="postMelden" ${D.push?.aktiv && D.briefkasten.melden !== false ? "checked" : ""}></label><p class="leise klein">Behandle die Adresse wie ein Passwort. Wer sie kennt, kann dir Vorschläge einwerfen, aber nichts lesen und nichts eintragen.</p><button class="knopf zweit" data-tun="eingangNeu">Neue Adresse erstellen</button><button class="knopf text" data-tun="briefkastenAus">Briefkasten abschalten</button>`
     : '<p><b>So bleibt dein Tagebuch privat:</b></p><ul class="liste-punkte"><li>Claude kann nur einwerfen. Lesen oder ändern geht über diesen Weg nicht.</li><li>Der Server verschlüsselt jeden Einwurf sofort. Öffnen kann ihn nur dieses iPhone.</li><li>Nach deiner Entscheidung wird er gelöscht, spätestens nach 7 Tagen.</li></ul><button class="knopf" data-tun="briefkastenAn">Briefkasten erstellen</button>');
 }
 async function briefkastenErstellen(neu) {
   const paar = await neuesPaar(), r = await Server.ruf("/api/briefkasten", "PUT", { pub: paar.pub, zone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Berlin", neu });
-  D.briefkasten = { ...paar, token: r.token, erledigt: [] }; D.post = []; await DB.kvSetzen("briefkasten", D.briefkasten); zeigen(); briefkastenBlatt();
+  D.briefkasten = { ...paar, token: r.token, erledigt: [], melden: D.briefkasten?.melden }; D.post = []; await DB.kvSetzen("briefkasten", D.briefkasten); zeigen(); briefkastenBlatt();
 }
 
 /* ---------- Automatische Sicherung ---------- */
@@ -1001,11 +1002,15 @@ document.addEventListener("submit", (e) => {
 });
 
 const AENDERN = {
+  postMelden: async (el) => {
+    if (el.checked && !D.push?.aktiv) { el.checked = false; zu(); wechseln("mehr"); return melde("Schalte zuerst hier „Mitteilung senden“ ein."); }
+    D.briefkasten = { ...D.briefkasten, melden: el.checked }; await DB.kvSetzen("briefkasten", D.briefkasten); postHolen();
+  },
   push: async (el) => {
     const an = el.checked;
     if (an && !D.besitzer) { el.checked = false; return serverCodeBlatt(() => { zu(); zeigen(); melde("Angemeldet. Schalte jetzt die Mitteilung ein."); }); }
     el.disabled = true;
-    try { if (an) await Push.aktivieren($("#pushZeit").value || "20:30"); else await Push.deaktivieren(); D.push = await DB.kv("push"); zeigen(); melde(an ? `Zusammenfassung kommt täglich um ${D.push.zeit}` : "Mitteilung ausgeschaltet"); }
+    try { if (an) await Push.aktivieren($("#pushZeit").value || "20:30"); else await Push.deaktivieren(); D.push = await DB.kv("push"); postHolen(); zeigen(); melde(an ? `Zusammenfassung kommt täglich um ${D.push.zeit}` : "Mitteilung ausgeschaltet"); }
     catch (f) { el.checked = !an; el.disabled = false; if (f.name === "CodeFehlt") return codeAbgelaufen(); melde(/erlaubt/.test(f.message) ? f.message : navigator.onLine ? `Einschalten hat nicht geklappt: ${f.message}` : "Dafür brauchst du kurz Internet."); }
   },
   pushZeit: async (el) => { if (!D.push?.aktiv || !el.value) return; try { await Push.aktivieren(el.value); D.push = await DB.kv("push"); melde(`Zusammenfassung kommt täglich um ${el.value}`); } catch { el.value = D.push.zeit; melde("Uhrzeit nicht gespeichert. Dafür brauchst du kurz Internet."); } },
@@ -1038,6 +1043,7 @@ async function start() {
   const wunsch = new URLSearchParams(location.search).get("ansicht");
   if (wunsch) history.replaceState(null, "", "/");
   if (ios && !app && !sessionStorage.getItem("browser")) installHinweis(); else zeigen();
+  if (wunsch === "post") S.postGewuenscht = true;
   if (wunsch === "kochen" && weiterKochen()) TUN.weiterKochen();
   for (const [k, l] of [["liste", D.liste], ["vorrat", D.vorrat]]) { const altes = l.filter((x) => x.weg && x.t < Date.now() - 30 * 86400000); if (altes.length) DB.schreiben(altes.map((x) => [k, "del", x.id])); }
   zusammenfassungAblegen();
@@ -1045,7 +1051,7 @@ async function start() {
   if ("serviceWorker" in navigator) {
     const hatte = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.addEventListener("controllerchange", () => hatte && melde("Neue Version ist bereit", "Neu laden", () => location.reload()));
-    navigator.serviceWorker.addEventListener("message", (e) => { if (e.data?.typ === "kochen" && !$("#kochen").open && weiterKochen()) { zu(); TUN.weiterKochen(); } if (e.data?.typ === "heute") { S.datum = tag(); zu(); wechseln("heute"); } });
+    navigator.serviceWorker.addEventListener("message", (e) => { if (e.data?.typ === "post") { S.postGewuenscht = true; zu(); if (D.post.length) { S.postGewuenscht = false; postOeffnen(); } else postHolen(); } if (e.data?.typ === "kochen" && !$("#kochen").open && weiterKochen()) { zu(); TUN.weiterKochen(); } if (e.data?.typ === "heute") { S.datum = tag(); zu(); wechseln("heute"); } });
     const reg = await navigator.serviceWorker.register("/sw.js").catch(() => null);
     document.addEventListener("visibilitychange", () => { if (document.hidden) { if (kamera.open) kameraZu(); } else { reg?.update().catch(() => {}); aufwachen(); } });
   }
