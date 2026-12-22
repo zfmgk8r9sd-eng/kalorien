@@ -139,7 +139,7 @@ a.knopf { text-decoration: none; }
 label.feld { display: grid; gap: 0.25rem; font-weight: 600; font-size: 0.9375rem; }
 input:not([type=checkbox]):not([type=file]), select, textarea { width: 100%; min-height: 3rem; padding: 0.625rem 0.75rem; font-size: 1.0625rem; font-weight: 400; background: var(--papier); border: 1.5px solid var(--leise); border-radius: 3px; -webkit-appearance: none; appearance: none; }
 textarea { min-height: 8rem; resize: vertical; }
-.gitter { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+.gitter { align-items: end; display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
 .gitter.drei { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .gitter > * { min-width: 0; }
 .schalter { display: flex; align-items: center; justify-content: space-between; min-height: 3rem; font-weight: 600; gap: 1rem; }

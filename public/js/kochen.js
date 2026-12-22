@@ -48,16 +48,16 @@ dlg.addEventListener("close", () => { clearInterval(takt); takt = null; sperre?.
 document.addEventListener("visibilitychange", () => { if (!document.hidden && dlg.open) { wachBleiben(); ticken(); } });
 
 function timerHtml() {
-  return Z.timer.map((t) => { const um = t.ende - Date.now() <= 0; return `<button class="lauf${um ? " um" : ""}" data-koch="timerWeg" data-id="${esc(t.id)}" aria-label="${esc(t.name)}: Timer ${um ? "fertig, schliessen" : "abbrechen"}"><span>${esc(t.name)}</span><b data-uhr="${esc(t.id)}">${um ? "Fertig" : uhrText(t.ende - Date.now())}</b></button>`; }).join("");
+  return Z.timer.map((t) => { const um = t.ende - Date.now() <= 0; return `<button class="lauf${um ? " um" : ""}" data-koch="timerWeg" data-id="${esc(t.id)}" aria-label="${esc(t.name)}: Timer ${um ? "fertig, schließen" : "abbrechen"}"><span>${esc(t.name)}</span><b data-uhr="${esc(t.id)}">${um ? "Fertig" : uhrText(t.ende - Date.now())}</b></button>`; }).join("");
 }
 function zeichnen() {
   const n = R.schritte.length, i = Z.schritt, f = Z.portionen / R.portionen, ende = i >= n, s = R.schritte[i];
   const balken = R.schritte.map((_, k) => `<i class="${k < i || ende ? "um" : k === i ? "jetzt" : ""}"></i>`).join("");
   const zu = ende ? [] : zutatenImSchritt(R, s), laeuft = Z.timer.some((t) => t.schritt === i);
-  dlg.innerHTML = `<div class="koch"><header><p><b>${esc(R.name)}</b><span>${ende ? "Alles erledigt" : `Schritt ${i + 1} von ${n}`}</span></p><button class="chip" data-koch="zu">Schliessen</button></header>
+  dlg.innerHTML = `<div class="koch"><header><p><b>${esc(R.name)}</b><span>${ende ? "Alles erledigt" : `Schritt ${i + 1} von ${n}`}</span></p><button class="chip" data-koch="zu">Schließen</button></header>
     <div class="fortschritt" aria-hidden="true">${balken}</div>
     <div class="kochtext" tabindex="-1">${ende
-      ? `<h2>En Guete!</h2><p>${R.naehr ? "Trag deine Portion gleich ins Tagebuch ein." : "Dein Essen ist fertig."}</p>${R.naehr ? '<button class="knopf" data-koch="eintragen">Portion eintragen</button>' : ""}`
+      ? `<h2>Guten Appetit!</h2><p>${R.naehr ? "Trag deine Portion gleich ins Tagebuch ein." : "Dein Essen ist fertig."}</p>${R.naehr ? '<button class="knopf" data-koch="eintragen">Portion eintragen</button>' : ""}`
       : `${s.titel ? `<h2>${esc(s.titel)}</h2>` : ""}<p>${schrittTeile(R, s, f).map((t) => (t.zutat ? `<strong>${esc(t.zutat)}</strong>` : esc(t.text))).join("")}</p>
         ${zu.length ? `<ul class="bereit" aria-label="Zutaten für diesen Schritt">${zu.map((z) => `<li><span>${esc(z.name)}</span><b>${esc(mengeText(z.menge == null ? null : z.menge * f, z.einheit))}</b></li>`).join("")}</ul>` : ""}
         ${s.timer && !laeuft ? `<button class="knopf zweit" data-koch="timer">Timer starten: ${dauerText(s.timer)}</button>${opt.push ? "" : '<p class="hinweis">Lass die App offen, damit du den Timer hörst.</p>'}` : ""}`}</div>

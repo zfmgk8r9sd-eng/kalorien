@@ -1,12 +1,13 @@
 // Reine Logik ohne Browser-Abhängigkeiten, damit sie testbar bleibt.
 import { EMOJI, tagesAmpel } from "./ampel.js";
+import { koerperSauber, MASSE, mass, massOk } from "./koerper.js";
 import { artikel } from "./liste.js";
 import { mengeText, rezeptPruefen } from "./rezept.js";
 import { n0, n1, neueId, plusTage, tag, zahl } from "./util.js";
 
 export const KCAL_MIN = 1200;
 export const STANDARD_ZIELE = { kcal: 2000, eiweiss: 100, kohlenhydrate: 230, fett: 70, wasser_ml: 2000, gewicht_kg: null };
-export const MAKROS = [["eiweiss", "Eiweiss"], ["kohlenhydrate", "Kohlenhydrate"], ["fett", "Fett"]];
+export const MAKROS = [["eiweiss", "Eiweiß"], ["kohlenhydrate", "Kohlenhydrate"], ["fett", "Fett"]];
 
 export function summe(eintraege) {
   const s = { kcal: 0, eiweiss: 0, kohlenhydrate: 0, fett: 0, offen: 0 };
@@ -87,16 +88,23 @@ export function mahlzeitNachUhr(d = new Date()) {
   return h < 10 ? "fruehstueck" : h >= 11 && h < 15 ? "mittag" : h >= 17 && h < 22 ? "abend" : "snack";
 }
 
+// "eiweiß" oder "Einträge" als Feldname trotzdem verstehen
+function feldnamen(x) {
+  if (Array.isArray(x)) return x.map(feldnamen);
+  if (!x || typeof x !== "object") return x;
+  return Object.fromEntries(Object.entries(x).map(([k, v]) => [k.toLowerCase().replace(/ß/g, "ss").replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue"), feldnamen(v)]));
+}
 export function importPruefen(text, vorhandeneIds = new Set(), heute = tag()) {
   const fehler = [], hinweise = [];
   let o = jsonFinden(text || "");
   if (!o) return { ok: false, fehler: ["Im Text ist kein gültiges JSON. Kopiere in Claude den ganzen Code-Block."], hinweise };
   if (Array.isArray(o)) o = { eintraege: o };
-  const plan = { eintraege: [], wasser: [], gewicht: [], ziele: null, lebensmittel: [], rezepte: [], essensplan: [], einkauf: [], einkaufErsetzen: false, loeschen: [], notiz: "" };
+  o = feldnamen(o);
+  const plan = { eintraege: [], wasser: [], gewicht: [], koerper: [], ziele: null, lebensmittel: [], rezepte: [], essensplan: [], einkauf: [], einkaufErsetzen: false, loeschen: [], notiz: "" };
   const datum = (x, wo) => {
     if (x == null || x === "" || x === "heute") return heute;
     if (datumOk(x)) return x;
-    fehler.push(`${wo}: Datum «${x}» ist ungültig (erwartet JJJJ-MM-TT).`); return null;
+    fehler.push(`${wo}: Datum „${x}“ ist ungültig (erwartet JJJJ-MM-TT).`); return null;
   };
   const wert = (x, max) => { const z = zahl(x); return Number.isFinite(z) && z >= 0 && z <= max ? Math.round(z * 10) / 10 : null; };
 
@@ -119,6 +127,18 @@ export function importPruefen(text, vorhandeneIds = new Set(), heute = tag()) {
   for (const g of liste(o.gewicht)) {
     const kg = wert(typeof g === "object" ? g.kg : g, 400), d = datum(g?.datum, "Gewicht");
     if (kg == null || kg < 20) fehler.push("Gewicht: Wert in kg fehlt oder ist unplausibel."); else if (d) plan.gewicht.push({ datum: d, kg });
+  }
+  for (const x of liste(o.koerper)) {
+    const d = datum(x?.datum, "Körperwerte"); if (!d) continue;
+    const roh = { kfa: x?.kfa, ...(x?.umfang && typeof x.umfang === "object" ? x.umfang : {}) }, werte = {};
+    if (x?.gewicht_kg != null) { const kg = zahl(x.gewicht_kg); if (massOk("gewicht", kg)) plan.gewicht.push({ datum: d, kg: Math.round(kg * 10) / 10 }); else fehler.push("Gewicht: Wert in kg ist unplausibel."); }
+    for (const [k, v] of Object.entries(roh)) {
+      if (v == null) continue;
+      const w = zahl(v);
+      if (!mass(k) || k === "gewicht") fehler.push(`Körperwerte: „${String(k).slice(0, 30)}“ kennt die App nicht.`);
+      else if (!massOk(k, w)) fehler.push(`${mass(k)[1]}: Der Wert ist unplausibel.`); else werte[k] = Math.round(w * 10) / 10;
+    }
+    if (Object.keys(werte).length) plan.koerper.push({ datum: d, werte });
   }
   if (o.ziele && typeof o.ziele === "object") {
     const z = {};
@@ -156,10 +176,10 @@ export function importPruefen(text, vorhandeneIds = new Set(), heute = tag()) {
     plan.einkauf.push(a);
   }
   for (const id of liste(o.loeschen)) {
-    if (vorhandeneIds.has(String(id))) plan.loeschen.push(String(id)); else fehler.push(`Löschen: Eintrag «${String(id).slice(0, 20)}» gibt es nicht.`);
+    if (vorhandeneIds.has(String(id))) plan.loeschen.push(String(id)); else fehler.push(`Löschen: Eintrag „${String(id).slice(0, 20)}“ gibt es nicht.`);
   }
   if (typeof o.coach_notiz === "string") plan.notiz = o.coach_notiz.trim().slice(0, 1500);
-  const leer = !plan.eintraege.length && !plan.wasser.length && !plan.gewicht.length && !plan.ziele && !plan.lebensmittel.length && !plan.rezepte.length && !plan.essensplan.length && !plan.einkauf.length && !plan.loeschen.length && !plan.notiz;
+  const leer = !plan.eintraege.length && !plan.wasser.length && !plan.gewicht.length && !plan.koerper.length && !plan.ziele && !plan.lebensmittel.length && !plan.rezepte.length && !plan.essensplan.length && !plan.einkauf.length && !plan.loeschen.length && !plan.notiz;
   if (leer && !fehler.length) fehler.push("Das JSON enthält nichts, was die App kennt. Prüfe, ob die Projektanweisung in Claude hinterlegt ist.");
   return { ok: !leer, plan, fehler, hinweise };
 }
@@ -181,6 +201,7 @@ export function exportFuerClaude({ tage, heute, eintraege, tagesdaten, ziele, no
     const s = summe(es);
     const x = { datum: d, total: { kcal: Math.round(s.kcal), eiweiss: Math.round(s.eiweiss), kohlenhydrate: Math.round(s.kohlenhydrate), fett: Math.round(s.fett) }, wasser_ml: t?.wasser || 0 };
     if (t?.gewicht) x.gewicht_kg = t.gewicht;
+    if (t?.koerper) { const { kfa, ...umfang } = koerperSauber(t.koerper); if (kfa) x.kfa = kfa; if (Object.keys(umfang).length) x.umfang_cm = umfang; }
     if (tage <= 7) x.eintraege = es.map((e) => ({ id: e.id, mahlzeit: e.mahlzeit, name: e.name, menge: e.menge || undefined, ...(e.offen ? { offen: "Nährwerte noch unbekannt" } : { kcal: e.kcal, eiweiss: e.eiweiss, kohlenhydrate: e.kohlenhydrate, fett: e.fett }) }));
     out.tage.push(x);
   }
@@ -207,7 +228,7 @@ export function sicherungPruefen(d) {
   const produkt = (x) => ({ code: s(x.code, 60), name: s(x.name), marke: s(x.marke), ...naehr(x), portion: zn(x.portion), packung: zn(x.packung), einheit: x.einheit === "ml" ? "ml" : "g", ...(x.quelle ? { quelle: s(x.quelle, 20) } : {}) });
   const FORM = {
     eintraege: (x) => id(x.id) && datumOk(x.datum) && mz(x.mahlzeit) && s(x.name) && { id: x.id, datum: x.datum, mahlzeit: x.mahlzeit, name: s(x.name), menge: s(x.menge, 60), ...naehr(x), erstellt: zeit(x.erstellt), ...(x.quelle ? { quelle: s(x.quelle, 20) } : {}), ...(x.offen === true && /^\d{6,14}$/.test(x.code) ? { offen: true, code: x.code } : {}), ...(x.lm && z(x.g) ? { g: z(x.g), lm: produkt(x.lm) } : {}), ...(x.rz && id(x.rz.id) ? { anzahl: z(x.anzahl, 50) || 1, rz: { id: x.rz.id, name: s(x.rz.name), naehr: naehr(x.rz.naehr) } } : {}) },
-    tage: (x) => datumOk(x.datum) && { datum: x.datum, wasser: z(x.wasser, 50000), gewicht: zn(x.gewicht, 400) },
+    tage: (x) => datumOk(x.datum) && { datum: x.datum, wasser: z(x.wasser, 50000), gewicht: zn(x.gewicht, 400), ...(x.koerper && Object.keys(koerperSauber(x.koerper)).length ? { koerper: koerperSauber(x.koerper) } : {}) },
     produkte: (x) => s(x.code) && s(x.name) && produkt(x),
     rezepte: (x) => id(x.id) && s(x.name) && Array.isArray(x.zutaten) && Array.isArray(x.schritte) && x.schritte.length > 0 && { id: x.id, name: s(x.name), beschreibung: s(x.beschreibung, 500), portionen: z(x.portionen, 50) || 2, zeit: zn(x.zeit, 2880), naehr: x.naehr ? naehr(x.naehr) : null, zutaten: x.zutaten.slice(0, 80).map((y) => ({ id: s(y?.id, 20), menge: zn(y?.menge), einheit: s(y?.einheit, 20), name: s(y?.name) })), schritte: x.schritte.slice(0, 60).map((y) => ({ titel: s(y?.titel, 80), text: s(y?.text, 2000), timer: zn(y?.timer, 43200) })), tipps: s(x.tipps, 1500) },
     plan: (x) => id(x.id) && datumOk(x.datum) && mz(x.mahlzeit) && s(x.name) && { id: x.id, datum: x.datum, mahlzeit: x.mahlzeit, zeit: /^([01]\d|2[0-3]):[0-5]\d$/.test(x.zeit || "") ? x.zeit : null, name: s(x.name), rezept: s(x.rezept), portionen: z(x.portionen, 50), naehr: x.naehr ? naehr(x.naehr) : null, notiz: s(x.notiz, 300), ...(x.gegessen === true ? { gegessen: true } : {}) },
@@ -262,7 +283,7 @@ export function zusammenfassung(eintraege, tagesdaten, z) {
   const titel = `${e("kcal")} ${n0(s.kcal)} von ${n0(z.kcal)} kcal`;
   const zeilen = [
     rest >= 0 ? `Noch ${n0(rest)} kcal übrig.` : `${n0(-rest)} kcal über dem Ziel.`,
-    `${e("eiweiss")} Eiweiss ${n0(s.eiweiss)}/${n0(z.eiweiss)} g`,
+    `${e("eiweiss")} Eiweiß ${n0(s.eiweiss)}/${n0(z.eiweiss)} g`,
     `${e("kohlenhydrate")} Kohlenhydrate ${n0(s.kohlenhydrate)}/${n0(z.kohlenhydrate)} g, ${e("fett")} Fett ${n0(s.fett)}/${n0(z.fett)} g`,
     `${e("wasser")} Wasser ${n1(w / 1000)}/${n1(z.wasser_ml / 1000)} l`,
   ];
@@ -271,31 +292,34 @@ export function zusammenfassung(eintraege, tagesdaten, z) {
 }
 
 /* ---------- Projektanweisung für Claude ---------- */
-export const ANWEISUNG_VERSION = 3;
+export const ANWEISUNG_VERSION = 4;
 export const PROJEKTANWEISUNG = `Du bist mein persönlicher Ernährungscoach. Ich führe mein Tagebuch in einer eigenen Kalorien-App auf dem iPhone. Du kannst die App nicht direkt lesen oder beschreiben: Ich kopiere dir meinen Stand als JSON, und du antwortest mit JSON, das ich in der App einfüge.
 
 SO ARBEITEST DU
-- Antworte auf Deutsch (Schweizer Rechtschreibung), freundlich, konkret und kurz.
+- Antworte auf Deutsch, freundlich, konkret und kurz.
+- Ich lebe in Deutschland: Verwende hier übliche Lebensmittel, Bezeichnungen und Packungsgrößen.
 - Beschreibe oder fotografiere ich Essen, schätze Menge und Nährwerte. Nenne deine wichtigste Annahme in einem Satz und gib danach sofort das JSON aus. Frage nur nach, wenn die Antwort das Ergebnis stark verändern würde.
 - Schicke ich dir meinen Stand, werte ihn aus: Was läuft gut, was ist der eine nächste Schritt? Schlage passende Mahlzeiten für den Rest des Tages vor.
+- Beurteile Gewicht, Körperfett und Umfänge zusammen und über mehrere Wochen. Körperfettwaagen schwanken stark, einzelne Messungen sagen wenig. Kommentiere meinen Körper nie wertend.
 - Beurteile Trends über 7 Tage oder mehr, nicht einzelne Tage. Kein schlechtes Gewissen, keine Strafen, kein Ausgleichen durch Weglassen von Mahlzeiten.
 
 REZEPTE
 - Entwickeln wir zusammen ein Rezept oder bitte ich dich, eines zu speichern, gib es unter "rezepte" aus. Die App rechnet Portionen um und führt mich im Kochmodus durch die Schritte.
 - Schreib für den Kochmodus: pro Schritt eine Tätigkeit, kurze Sätze, in der richtigen Reihenfolge. Setze timer_min überall, wo ich warten muss (kochen, backen, ziehen lassen).
 - Nenne Mengen im Text nur als Platzhalter wie {z1}. Die App setzt Menge und Name der Zutat ein, passend zur Portionenzahl.
-- Ein Rezept ist noch keine Mahlzeit. Trage es nicht zusätzlich unter "eintraege" ein, ausser ich habe es gegessen.
+- Ein Rezept ist noch keine Mahlzeit. Trage es nicht zusätzlich unter "eintraege" ein, außer ich habe es gegessen.
 - Schlage auch meine gespeicherten Rezepte vor. Du findest sie in meinem Stand.
 
 ESSENSPLAN UND EINKAUF
 - Einen Essensplan gibst du unter "essensplan" aus, passend zu meinen Zielen, Vorlieben und Allergien. Frage beim ersten Mal, für wie viele Personen ich koche und an welchen Tagen ich wenig Zeit habe. Plane Reste ein.
 - Gib zu geplanten Gerichten, die ich kochen soll, in derselben Antwort auch das Rezept unter "rezepte" aus, falls es noch nicht gespeichert ist.
-- Für die Einkaufsliste rechnest du die Zutaten zusammen, rundest auf übliche Packungsgrössen und ordnest sie meinen Lieblingsläden zu. Höchstens zwei Läden, ausser ich wünsche es anders.
+- Für die Einkaufsliste rechnest du die Zutaten zusammen, rundest auf übliche Packungsgrößen und ordnest sie meinen Lieblingsläden zu. Höchstens zwei Läden, außer ich wünsche es anders.
+- Nimm nur Läden in Deutschland. Beachte die PLZ, denn Angebote sind oft regional, und unterscheide Aldi Nord und Aldi Süd.
 - Aktionen: Suche im Web nach den Angeboten der laufenden Woche in diesen Läden. Trage aktion, aktion_bis und quelle nur ein, wenn du das Angebot auf einer aktuellen Seite gefunden hast und es heute noch gilt. Erfinde nie Preise oder Aktionen. Findest du nichts Verlässliches, lass die Felder weg und sag es mir.
 - Passe den Plan gern an gute Aktionen an, aber frag mich vorher.
 
 ZIELE SETZEN
-- Kennst du mich noch nicht, frage zuerst nach Alter, Geschlecht, Grösse, Gewicht, Alltag und Sport, Ziel, Allergien, Vorlieben sowie nach Erkrankungen, Medikamenten oder einer Schwangerschaft.
+- Kennst du mich noch nicht, frage zuerst nach Alter, Geschlecht, Größe, Gewicht, Alltag und Sport, Ziel, Allergien, Vorlieben sowie nach Erkrankungen, Medikamenten oder einer Schwangerschaft.
 - Leite daraus realistische Tageswerte ab und erkläre sie in zwei bis drei Sätzen. Plane höchstens ein moderates Defizit. Setze nie ein Ziel unter ${KCAL_MIN} kcal, die App lehnt es ab.
 - Passe Ziele frühestens nach zwei Wochen Daten an und frage mich vorher.
 - Bei Erkrankungen, Schwangerschaft, unter 18 Jahren oder Anzeichen für ein gestörtes Essverhalten setze keine Ziele, sondern verweise mich an eine Ärztin, einen Arzt oder eine Ernährungsberatung.
@@ -307,21 +331,22 @@ Gib immer genau einen Code-Block mit gültigem JSON aus, ohne Kommentare. Lasse 
   "app": "kalorien",
   "version": 1,
   "eintraege": [
-    { "datum": "2026-01-31", "mahlzeit": "mittag", "name": "Älplermagronen mit Apfelmus", "menge": "1 Teller, ca. 400 g", "kcal": 720, "eiweiss": 26, "kohlenhydrate": 88, "fett": 29 }
+    { "datum": "2026-01-31", "mahlzeit": "mittag", "name": "Käsespätzle mit Salat", "menge": "1 Teller, ca. 400 g", "kcal": 720, "eiweiss": 26, "kohlenhydrate": 88, "fett": 29 }
   ],
   "wasser": [ { "datum": "2026-01-31", "ml": 500 } ],
   "gewicht": [ { "datum": "2026-01-31", "kg": 78.4 } ],
+  "koerper": [ { "datum": "2026-01-31", "kfa": 21.5, "umfang": { "taille": 86, "oberarm_rechts": 34.5 } } ],
   "ziele": { "kcal": 2100, "eiweiss": 130, "kohlenhydrate": 230, "fett": 70, "wasser_ml": 2300, "gewicht_kg": 76 },
   "lebensmittel": [ { "name": "Mein Porridge", "kcal_100": 115, "eiweiss_100": 5, "kohlenhydrate_100": 17, "fett_100": 3, "portion_g": 350 } ],
   "rezepte": [
     {
-      "name": "Rüebli-Linsen-Suppe", "beschreibung": "Sättigend und in einer halben Stunde fertig.", "portionen": 2, "zeit_min": 30,
+      "name": "Möhren-Linsen-Suppe", "beschreibung": "Sättigend und in einer halben Stunde fertig.", "portionen": 2, "zeit_min": 30,
       "pro_portion": { "kcal": 410, "eiweiss": 21, "kohlenhydrate": 52, "fett": 11 },
       "zutaten": [
         { "id": "z1", "menge": 1, "einheit": "EL", "name": "Olivenöl" },
-        { "id": "z2", "menge": 300, "einheit": "g", "name": "Rüebli, in Scheiben" },
+        { "id": "z2", "menge": 300, "einheit": "g", "name": "Möhren, in Scheiben" },
         { "id": "z3", "menge": 150, "einheit": "g", "name": "rote Linsen" },
-        { "id": "z4", "menge": 800, "einheit": "ml", "name": "Bouillon" }
+        { "id": "z4", "menge": 800, "einheit": "ml", "name": "Gemüsebrühe" }
       ],
       "schritte": [
         { "titel": "Andünsten", "text": "{z1} erhitzen. {z2} darin unter Rühren andünsten.", "timer_min": 4 },
@@ -332,12 +357,12 @@ Gib immer genau einen Code-Block mit gültigem JSON aus, ohne Kommentare. Lasse 
     }
   ],
   "essensplan": [
-    { "datum": "2026-02-02", "mahlzeit": "abend", "zeit": "18:30", "name": "Rüebli-Linsen-Suppe", "rezept": "Rüebli-Linsen-Suppe", "portionen": 2, "kcal": 410, "eiweiss": 21, "kohlenhydrate": 52, "fett": 11, "notiz": "Eine Portion bleibt für morgen." }
+    { "datum": "2026-02-02", "mahlzeit": "abend", "zeit": "18:30", "name": "Möhren-Linsen-Suppe", "rezept": "Möhren-Linsen-Suppe", "portionen": 2, "kcal": 410, "eiweiss": 21, "kohlenhydrate": 52, "fett": 11, "notiz": "Eine Portion bleibt für morgen." }
   ],
   "einkaufsliste": {
     "ersetzen": false,
     "artikel": [
-      { "name": "Rüebli", "menge": "1 kg", "kategorie": "Früchte und Gemüse", "laden": "Lidl", "preis": 1.95, "aktion": "30 % günstiger", "aktion_bis": "2026-02-09", "quelle": "https://www.example.com/aktion" },
+      { "name": "Möhren", "menge": "1 kg", "kategorie": "Obst und Gemüse", "laden": "Lidl", "preis": 1.95, "aktion": "30 % günstiger", "aktion_bis": "2026-02-09", "quelle": "https://www.example.com/aktion" },
       { "name": "Rote Linsen", "menge": "500 g", "kategorie": "Vorrat", "laden": "Aldi" }
     ]
   },
@@ -347,12 +372,14 @@ Gib immer genau einen Code-Block mit gültigem JSON aus, ohne Kommentare. Lasse 
 \`\`\`
 
 REGELN ZUM JSON
+- Schreibe die Feldnamen genau wie im Beispiel, also "eiweiss" mit ss.
 - mahlzeit ist "fruehstueck", "mittag", "abend" oder "snack". Alle Werte gelten für die gegessene Menge, Nährwerte in Gramm.
 - datum im Format JJJJ-MM-TT. Heute steht im Feld "heute" meines letzten Stands. Bist du unsicher, lass datum weg, dann nimmt die App den heutigen Tag.
+- koerper: kfa ist der Körperfettanteil in Prozent, umfang in cm. Erlaubt sind ${MASSE.slice(2).map((m) => m[0]).join(", ")}. Trage nur ein, was ich gemessen habe, schätze nichts.
 - wasser wird zum Tag dazugezählt. ziele ersetzt nur die genannten Werte.
 - lebensmittel legt ein Produkt dauerhaft in der App an, mit Werten pro 100 g.
 - rezepte: zutaten gelten für die genannten portionen, pro_portion ist Pflicht. Gleicher Name ersetzt das gespeicherte Rezept.
 - essensplan: kcal und Nährwerte gelten für meine Portion, portionen ist die frisch gekochte Menge für alle. Bei Resten ist portionen 0. "rezept" ist der genaue Name eines gespeicherten oder mitgelieferten Rezepts, sonst weglassen. Gleicher Tag und gleiche Mahlzeit ersetzt den bisherigen Plan. Geplantes gehört nicht unter "eintraege".
-- einkaufsliste: ersetzen true leert zuerst die offene Liste, false ergänzt sie. preis in Euro für die ganze Menge, als Zahl ohne Währungszeichen. Rechne keine Preise aus anderen Währungen um, sondern lass sie weg. kategorie ist eine von: Früchte und Gemüse, Brot und Backwaren, Fleisch und Fisch, Milchprodukte und Eier, Vorrat, Tiefkühl, Getränke, Haushalt, Sonstiges.
+- einkaufsliste: ersetzen true leert zuerst die offene Liste, false ergänzt sie. preis in Euro für die ganze Menge, als Zahl ohne Währungszeichen. Rechne keine Preise aus anderen Währungen um, sondern lass sie weg. kategorie ist eine von: Obst und Gemüse, Brot und Backwaren, Fleisch und Fisch, Milchprodukte und Eier, Vorrat, Tiefkühl, Getränke, Haushalt, Sonstiges.
 - Eine Korrektur machst du so: alte id unter "loeschen", neuer Eintrag unter "eintraege". Die ids stehen in meinem Stand. Erfinde nie eine id.
 - Wiederhole keine Einträge, die ich schon übernommen habe.`;

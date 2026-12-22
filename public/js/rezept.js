@@ -2,6 +2,7 @@
 import { neueId, zahl } from "./util.js";
 
 const BRUECHE = [[0, ""], [0.25, "¼"], [0.33, "⅓"], [0.5, "½"], [0.67, "⅔"], [0.75, "¾"], [1, ""]];
+const zf = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 2 });
 const METRISCH = /^(g|kg|mg|ml|cl|dl|l)$/i;
 
 export function mengeText(menge, einheit) {
@@ -11,7 +12,7 @@ export function mengeText(menge, einheit) {
     if (e === "g" && m >= 1000) { m /= 1000; e = "kg"; } else if (e === "ml" && m >= 1000) { m /= 1000; e = "l"; }
     const klein = e === "g" || e === "ml";
     const r = klein ? (m >= 100 ? Math.round(m / 5) * 5 : m >= 10 ? Math.round(m) : Math.round(m * 2) / 2) : Math.round(m * 100) / 100;
-    return `${String(r).replace(/(\d)(?=(\d{3})+$)/g, "$1’")} ${e}`;
+    return `${zf.format(r)} ${e}`;
   }
   let ganz = Math.floor(m), rest = m - ganz, b = BRUECHE.reduce((a, x) => (Math.abs(x[0] - rest) < Math.abs(a[0] - rest) ? x : a));
   if (b[0] === 1) { ganz++; b = BRUECHE[0]; }
@@ -39,7 +40,7 @@ export const uhrText = (ms) => {
 };
 
 export function rezeptPruefen(r, fehler, hinweise) {
-  const name = String(r?.name || "").trim().slice(0, 120), wo = `Rezept «${name || "ohne Name"}»`;
+  const name = String(r?.name || "").trim().slice(0, 120), wo = `Rezept „${name || "ohne Name"}“`;
   const liste = (x) => (Array.isArray(x) ? x : []);
   if (!name) { fehler.push("Rezept: Der Name fehlt."); return null; }
   const zutaten = liste(r.zutaten).slice(0, 80).map((z, i) => {

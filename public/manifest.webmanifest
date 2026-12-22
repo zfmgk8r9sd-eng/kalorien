@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Kalorien",
   "short_name": "Kalorien",
-  "lang": "de-CH",
+  "lang": "de",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

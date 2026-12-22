@@ -54,7 +54,7 @@ export async function verschluesseln(klartext, p256dh, auth) {
   const key = await crypto.subtle.importKey("raw", cek, "AES-GCM", false, ["encrypt"]);
   const daten = new Uint8Array(await crypto.subtle.encrypt(
     { name: "AES-GCM", iv: nonce }, key, concat(enc.encode(klartext), new Uint8Array([2]))));
-  const rs = new Uint8Array([0, 0, 16, 0]); // Record-Grösse 4096
+  const rs = new Uint8Array([0, 0, 16, 0]); // Record-Größe 4096
   return concat(salt, rs, new Uint8Array([65]), eigeneRaw, daten);
 }
 

@@ -7,7 +7,7 @@ export function ampelKcal(ist, ziel, fertig) {
   const q = ist / ziel;
   if (q > 1.1) return a("rot", "deutlich über dem Ziel");
   if (q > 1.02) return a("gelb", "knapp über dem Ziel");
-  if (fertig && ist > 0 && q < 0.7) return a("gelb", "weit unter dem Ziel"); // sehr wenig essen ist nicht «grün»
+  if (fertig && ist > 0 && q < 0.7) return a("gelb", "weit unter dem Ziel"); // sehr wenig essen ist nicht „grün“
   return a("gruen", "im Rahmen");
 }
 // Kohlenhydrate und Fett: Richtwert, der nicht stark überschritten werden soll
@@ -15,7 +15,7 @@ export function ampelRichtwert(ist, ziel) {
   const q = ist / ziel;
   return q > 1.2 ? a("rot", "deutlich über dem Richtwert") : q > 1.05 ? a("gelb", "knapp über dem Richtwert") : a("gruen", "im Rahmen");
 }
-// Eiweiss und Wasser: Ziel, das erreicht werden soll
+// Eiweiß und Wasser: Ziel, das erreicht werden soll
 export function ampelErreichen(ist, ziel, fertig) {
   const q = ist / ziel;
   return q >= 0.9 ? a("gruen", "erreicht") : fertig && q < 0.6 ? a("rot", "deutlich zu wenig") : a("gelb", "noch nicht erreicht");

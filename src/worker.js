@@ -63,7 +63,7 @@ export default {
     if (teil) {
       if (req.headers.get("Origin") !== url.origin) return json({ fehler: "Nicht erlaubt" }, 403);
       const text = await req.text();
-      if (text.length > 400000) return json({ fehler: "Zu gross" }, 413);
+      if (text.length > 400000) return json({ fehler: "Zu groß" }, 413);
       let d = {}; try { d = JSON.parse(text || "{}"); } catch { return json({ fehler: "Ungültig" }, 400); }
       const liste = teil[1] === "liste", stub = env.TEILEN.get(env.TEILEN.idFromName((liste ? "l" : "k") + teil[2])), key = req.headers.get("X-Schluessel") || "";
       if (req.method === "POST" && liste) {
@@ -287,7 +287,7 @@ export class Erinnerung extends DurableObject {
     // Normalerweise ersetzt ihn der Service Worker durch die Zusammenfassung vom Gerät.
     const nachricht = art === "timer" ? {
       web_push: 8030,
-      notification: { title: "Koch-Timer ist fertig", body: "Tippe hier, um weiterzukochen.", navigate: `${a.origin}/?ansicht=kochen`, lang: "de-CH" },
+      notification: { title: "Koch-Timer ist fertig", body: "Tippe hier, um weiterzukochen.", navigate: `${a.origin}/?ansicht=kochen`, lang: "de" },
       art,
     } : {
       web_push: 8030,
@@ -296,7 +296,7 @@ export class Erinnerung extends DurableObject {
         title: "Dein Tag in Zahlen",
         body: "Tippe hier, um deine Zusammenfassung zu sehen.",
         navigate: `${a.origin}/?ansicht=heute`,
-        lang: "de-CH",
+        lang: "de",
       },
       art,
     };

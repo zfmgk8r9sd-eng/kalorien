@@ -2,6 +2,7 @@ import { ampelLebensmittel, tagesAmpel, zeichen } from "./ampel.js";
 import { BASIS } from "./basis.js";
 import * as DB from "./db.js";
 import { gewichtDiagramm, kalorienDiagramm, strichcode } from "./diagramm.js";
+import { koerperSauber, MASSE, mass, massOk, massWert, messreihe } from "./koerper.js";
 import * as Kochen from "./kochen.js";
 import { ANWEISUNG_VERSION, ausOFF, einkaufAnfrage, exportFuerClaude, fingerabdruck, importPruefen, KCAL_MIN, mahlzeitNachUhr, MAKROS, NUR_GERAET, sicherungPruefen, planNaehr, portion, PROJEKTANWEISUNG, rezeptZu, zutatenAusPlan, summe, zieleAm, zusammenfassung } from "./logik.js";
 import { kalender as kalenderDatei } from "./ics.js";
@@ -11,14 +12,14 @@ import * as Server from "./server.js";
 import * as Push from "./push.js";
 import { mengeText, portionenText, rezeptEintrag, rezeptFuerClaude, schrittTeile, zutatText, dauerText } from "./rezept.js";
 import { ausBild, kameraStarten, normal, pruefziffer } from "./scan.js";
-import { datumText, esc, MAHLZEITEN, mahlzeitName, n0, n1, neueId, plusTage, tag, tagName, zahl } from "./util.js";
+import { datumText, esc, MAHLZEITEN, mahlzeitName, n0, n1, neueId, plusTage, tag, tagName, eingabe, feldwert } from "./util.js";
 
-const VERSION = "1.3.0";
+const VERSION = "1.4.0";
 const $ = (s, w = document) => w.querySelector(s);
 const ansicht = $("#ansicht"), tabs = $("#tabs"), blatt = $("#blatt"), kamera = $("#kamera");
 
 const D = { eintraege: [], tage: [], produkte: [], rezepte: [], plan: [], liste: [], laeden: null, listeTeil: null, kalender: null, besitzer: null, anweisung: null, ziele: [], notiz: null, letzterImport: null, importe: [], push: null };
-const S = { tab: "heute", datum: tag(), heute: tag(), zeitraum: 7, gewaehlt: null, exportTage: 1, mahlzeit: null, wahl: null, plan: null, cam: null, rezept: null, portionen: 2, kueche: "plan" };
+const S = { tab: "heute", datum: tag(), heute: tag(), zeitraum: 7, gewaehlt: null, exportTage: 1, mahlzeit: null, wahl: null, plan: null, cam: null, rezept: null, portionen: 2, kueche: "plan", mass: "gewicht" };
 
 const I = {
   heute: '<path d="M4 5v14M8 5v14M11 5v14M15 5v14M20 5v14"/>', verlauf: '<path d="M4 20V11M10 20V5M16 20v-7M21 20H3"/>',
@@ -34,6 +35,7 @@ async function laden() {
   [D.eintraege, D.tage, D.produkte, D.rezepte, D.plan, D.liste] = await Promise.all(["eintraege", "tage", "produkte", "rezepte", "plan", "liste"].map(DB.alle));
   [D.ziele, D.notiz, D.letzterImport, D.importe, D.push, D.anweisung, D.laeden, D.listeTeil, D.kalender, D.besitzer] = await Promise.all(["ziele", "notiz", "letzterImport", "importe", "push", "anweisung", "laeden", "liste", "kalender", "besitzer"].map(DB.kv));
   D.ziele ??= []; D.importe ??= [];
+  if (D.laeden) D.laeden.laeden = D.laeden.laeden.filter((l) => !["Migros", "Coop", "Denner", "Volg"].includes(l)); // Auswahl aus älteren Versionen
   D.rezepte.sort((a, b) => a.name.localeCompare(b.name, "de"));
 }
 async function sichern(aenderungen) {
@@ -66,6 +68,10 @@ const tagFertig = (d) => d < tag() || (d === tag() && new Date().getHours() >= 2
 const ampelAm = (d) => tagesAmpel(summe(amTag(d)), tagDaten(d).wasser || 0, zieleAm(D.ziele, d), tagFertig(d));
 const weiterKochen = () => { const k = Kochen.stand(); return k && D.rezepte.some((r) => r.id === k.id) ? `<button class="knopf zweit kochtnoch" data-tun="weiterKochen">Weiterkochen: ${esc(k.name)}</button>` : ""; };
 
+function koerperText(t) {
+  const u = MASSE.slice(2).filter(([k]) => massWert(t, k)).length;
+  return [t.gewicht && `${n1(t.gewicht)} kg`, t.koerper?.kfa && `${n1(t.koerper.kfa)} % Körperfett`, u && `${u} ${u === 1 ? "Umfang" : "Umfänge"}`].filter(Boolean).join(", ");
+}
 function heuteHtml() {
   const d = S.datum, es = amTag(d), s = summe(es), z = zieleAm(D.ziele, d), t = tagDaten(d), g = letztesGewicht(d), rest = Math.round(z.kcal - s.kcal), am = ampelAm(d), an = es.length > 0;
   const notiz = d === tag() && D.notiz && D.notiz.datum >= plusTage(d, -3) ? `<p class="notiz">${esc(D.notiz.text)}<br><span class="leise klein">Claude, ${tagName(D.notiz.datum).toLowerCase() === "heute" ? "heute" : datumText(D.notiz.datum, { day: "numeric", month: "long" })}</span></p>` : "";
@@ -77,10 +83,10 @@ function heuteHtml() {
     <div class="ziffern"><span>${n0(s.kcal)} gegessen</span><span>Ziel ${n0(z.kcal)}</span></div>
     <table class="naehr"><tbody>${MAKROS.map(([k, n]) => `<tr><th scope="row">${n}</th><td>${spur(s[k], z[k], am[k].stufe)}</td><td>${n0(s[k])} / ${n0(z[k])} g${an ? zeichen(am[k]) : ""}</td></tr>`).join("")}</tbody></table>
   </section>${notiz}
-  <section aria-label="Wasser und Gewicht" style="margin-top:.5rem">
+  <section aria-label="Wasser und Körper" style="margin-top:.5rem">
     <div class="zeile"><div><h2>Wasser</h2><span class="leise klein zahl">${n1(t.wasser / 1000)} von ${n1(z.wasser_ml / 1000)} l${t.wasser ? zeichen(am.wasser) : ""}</span></div>
-      <div class="knoepfe"><button class="chip rund" data-tun="wasser" data-ml="-200" aria-label="2 Deziliter abziehen" ${t.wasser ? "" : "disabled style=\"opacity:.35\""}>−</button><button class="chip" data-tun="wasser" data-ml="200">+2 dl</button><button class="chip" data-tun="wasser" data-ml="500">+5 dl</button></div></div>
-    <div class="zeile"><div><h2>Gewicht</h2><span class="leise klein zahl">${t.gewicht ? `${n1(t.gewicht)} kg` : g ? `zuletzt ${n1(g.gewicht)} kg` : "noch nichts eingetragen"}</span></div><button class="chip" data-tun="gewicht">${t.gewicht ? "Ändern" : "Eintragen"}</button></div>
+      <div class="knoepfe"><button class="chip rund" data-tun="wasser" data-ml="-200" aria-label="200 Milliliter abziehen" ${t.wasser ? "" : "disabled style=\"opacity:.35\""}>−</button><button class="chip" data-tun="wasser" data-ml="200">+200 ml</button><button class="chip" data-tun="wasser" data-ml="500">+500 ml</button></div></div>
+    <div class="zeile"><div><h2>Körper</h2><span class="leise klein zahl">${koerperText(t) || (g ? `zuletzt ${n1(g.gewicht)} kg` : "Gewicht, Körperfett, Umfänge")}</span></div><button class="chip" data-tun="gewicht">${koerperText(t) ? "Ändern" : "Eintragen"}</button></div>
   </section>
   ${MAHLZEITEN.map(([k, n]) => { const l = es.filter((e) => e.mahlzeit === k); return `<section class="mahlzeit"><header><h2>${n}</h2>${l.length ? `<span class="zahl">${n0(summe(l).kcal)} kcal</span>` : ""}<button class="plus" data-tun="hinzu" data-mz="${k}" aria-label="${n}: Eintrag hinzufügen" ${l.length ? 'style="margin-left:.25rem"' : ""}>${icon("plus")}</button></header>
     <ul class="liste">${D.plan.filter((p) => p.datum === d && p.mahlzeit === k && !p.gegessen).map((p) => `<li><button data-tun="planOeffnen" data-id="${esc(p.id)}"><span><span class="name">${esc(p.name)}</span><small>Geplant${p.zeit ? ` um ${p.zeit}` : ""}. Tippe zum Eintragen oder Kochen.</small></span><span class="wert leise">${planNaehr(p, D.rezepte) ? n0(planNaehr(p, D.rezepte).kcal) : ""}</span></button></li>`).join("")}${l.map((e) => `<li><button data-tun="bearbeiten" data-id="${esc(e.id)}"><span><span class="name">${esc(e.name)}</span>${e.offen ? "<small>Wird geladen, sobald du online bist. Tippe, um selbst Werte einzugeben.</small>" : e.menge ? `<small>${esc(e.menge)}</small>` : ""}</span><span class="wert">${e.offen ? "offen" : n0(e.kcal)}</span></button></li>`).join("")}</ul></section>`; }).join("")}`;
@@ -89,7 +95,8 @@ function heuteHtml() {
 function verlaufHtml() {
   const h = tag(), { svg, daten } = kalorienDiagramm({ tage: S.zeitraum, heute: h, eintraege: D.eintraege, ziele: D.ziele, gewaehlt: S.gewaehlt });
   const voll = daten.filter((x) => !x.leer), schnitt = voll.length ? voll.reduce((a, x) => a + x.kcal, 0) / voll.length : 0;
-  const g = D.tage.filter((t) => t.gewicht && t.datum >= plusTage(h, -89)).sort((a, b) => a.datum.localeCompare(b.datum)).map((t) => ({ datum: t.datum, kg: t.gewicht }));
+  const ab = plusTage(h, -179), da = MASSE.filter(([k]) => messreihe(D.tage, k, ab).length), wahl = da.some(([k]) => k === S.mass) ? S.mass : da[0]?.[0] || "gewicht";
+  const [, mn, me] = mass(wahl), g = messreihe(D.tage, wahl, ab);
   const w = S.gewaehlt && daten.find((x) => x.d === S.gewaehlt);
   const diff = g.length > 1 ? g.at(-1).kg - g[0].kg : 0;
   return `<header class="kopf schlicht"><h1>Verlauf</h1></header>
@@ -98,9 +105,12 @@ function verlaufHtml() {
     <p class="leise klein">${voll.length ? `Gerechnet an ${voll.length} ${voll.length === 1 ? "Tag" : "Tagen"} mit Einträgen. Tippe auf einen Tag für Details.` : "Sobald du etwas einträgst, siehst du hier deine Tage im Vergleich."}</p>
     ${svg}<div class="legende"><span><i></i>Ziel</span><span>${zeichen({ stufe: "gruen" }, true)}im Rahmen</span><span>${zeichen({ stufe: "gelb" }, true)}knapp darüber oder weit darunter</span><span>${zeichen({ stufe: "rot" }, true)}deutlich darüber</span></div>
     ${w ? `<div class="zeile"><div><b>${datumText(w.d)}</b><br><span class="leise zahl">${w.leer ? "Keine Einträge" : `${n0(w.kcal)} von ${n0(w.ziel)} kcal, ${w.ampel.wort}`}</span></div><button class="chip" data-tun="tagOeffnen" data-datum="${esc(w.d)}">Öffnen</button></div>` : ""}
-    <details><summary>Als Tabelle ${icon("rechts")}</summary><table class="tabelle"><thead><tr><th>Tag</th><th>kcal</th><th>Eiweiss</th><th>Wasser</th></tr></thead><tbody>${[...daten].reverse().map((x) => `<tr><th scope="row">${datumText(x.d, { weekday: "short", day: "numeric", month: "numeric" })}</th><td>${x.leer ? "–" : n0(x.kcal) + zeichen(x.ampel)}</td><td>${x.leer ? "–" : n0(summe(amTag(x.d)).eiweiss) + " g"}</td><td>${tagDaten(x.d).wasser ? n1(tagDaten(x.d).wasser / 1000) + " l" : "–"}</td></tr>`).join("")}</tbody></table></details></section>
-  <section class="block"><h2>Gewicht${g.length ? `: ${n1(g.at(-1).kg)} kg` : ""}</h2>
-    ${g.length ? `<p class="leise klein">${g.length > 1 ? `${diff === 0 ? "Unverändert" : `${n1(Math.abs(diff))} kg ${diff < 0 ? "weniger" : "mehr"}`} seit ${datumText(g[0].datum, { day: "numeric", month: "long" })}` : "Ab dem zweiten Wert siehst du hier den Trend."}</p>${gewichtDiagramm(g, zieleAm(D.ziele, h).gewicht_kg)}` : '<p class="leise klein">Trage dein Gewicht auf der Seite «Heute» ein.</p>'}</section>`;
+    <details><summary>Als Tabelle ${icon("rechts")}</summary><table class="tabelle"><thead><tr><th>Tag</th><th>kcal</th><th>Eiweiß</th><th>Wasser</th></tr></thead><tbody>${[...daten].reverse().map((x) => `<tr><th scope="row">${datumText(x.d, { weekday: "short", day: "numeric", month: "numeric" })}</th><td>${x.leer ? "–" : n0(x.kcal) + zeichen(x.ampel)}</td><td>${x.leer ? "–" : n0(summe(amTag(x.d)).eiweiss) + " g"}</td><td>${tagDaten(x.d).wasser ? n1(tagDaten(x.d).wasser / 1000) + " l" : "–"}</td></tr>`).join("")}</tbody></table></details></section>
+  <section class="block"><h2>${g.length ? `${mn}: ${n1(g.at(-1).kg)} ${me}` : "Körperwerte"}</h2>
+    ${g.length ? `<p class="leise klein">${g.length > 1 ? `${Math.abs(diff) < 0.05 ? "Unverändert" : `${n1(Math.abs(diff))} ${me === "%" ? "Prozentpunkte" : me} ${diff < 0 ? "weniger" : "mehr"}`} seit ${datumText(g[0].datum, { day: "numeric", month: "long" })}` : "Ab dem zweiten Wert siehst du hier den Verlauf."}</p>
+      ${da.length > 1 ? `<div class="chips" style="margin-top:.75rem" role="group" aria-label="Messwert">${da.map(([k, n]) => `<button class="chip" data-tun="mass" data-mass="${k}" aria-pressed="${k === wahl}">${n}</button>`).join("")}</div>` : ""}
+      ${gewichtDiagramm(g, wahl === "gewicht" ? zieleAm(D.ziele, h).gewicht_kg : null, mn, me)}
+      <details><summary>Alle Werte ${icon("rechts")}</summary><table class="tabelle"><tbody>${[...g].reverse().slice(0, 60).map((x) => `<tr><th scope="row">${datumText(x.datum, { day: "numeric", month: "long" })}</th><td>${n1(x.kg)} ${me}</td></tr>`).join("")}</tbody></table></details>` : '<p class="leise klein">Trage Gewicht, Körperfett und Umfänge auf der Seite „Heute“ ein.</p>'}</section>`;
 }
 
 function coachHtml() {
@@ -116,22 +126,22 @@ function coachHtml() {
     <details id="textfeld"><summary>Text selbst einfügen ${icon("rechts")}</summary><div class="stapel"><textarea id="importtext" aria-label="JSON von Claude" placeholder='{ "eintraege": [ … ] }' autocapitalize="off" autocorrect="off" spellcheck="false"></textarea><button class="knopf zweit" data-tun="textPruefen">Vorschau anzeigen</button></div></details>
     ${D.letzterImport ? '<button class="knopf text" data-tun="importZurueck">Letzten Import rückgängig machen</button>' : ""}</section>
   <section class="block"><details ${neu ? "open" : ""}><summary><h2>Claude-Projekt einrichten</h2>${icon("rechts")}</summary>
-    <div class="stapel">${alt && D.importe.length ? "<p><b>Es gibt eine neue Projektanweisung.</b> Ersetze die alte in deinem Projekt, damit Claude alle Funktionen der App kennt.</p>" : ""}<ol class="schritte"><li>Erstelle in Claude ein Projekt, zum Beispiel «Ernährungscoach».</li><li>Kopiere die Projektanweisung und füge sie im Projekt bei den Anweisungen ein.</li><li>Starte im Projekt einen Chat: «Lerne mich kennen und setze meine Ziele.»</li></ol>
+    <div class="stapel">${alt && D.importe.length ? "<p><b>Es gibt eine neue Projektanweisung.</b> Ersetze die alte in deinem Projekt, damit Claude alle Funktionen der App kennt.</p>" : ""}<ol class="schritte"><li>Erstelle in Claude ein Projekt, zum Beispiel „Ernährungscoach“.</li><li>Kopiere die Projektanweisung und füge sie im Projekt bei den Anweisungen ein.</li><li>Starte im Projekt einen Chat: „Lerne mich kennen und setze meine Ziele.“</li></ol>
     <button class="knopf zweit" data-tun="anweisung">Projektanweisung kopieren</button></div></details></section>`;
 }
 
 function mehrHtml() {
   const z = zieleAm(D.ziele, tag()), p = D.push || {};
-  const feld = (k, l, s = "1") => `<label class="feld">${l}<input name="${k}" type="text" inputmode="decimal" autocomplete="off" value="${z[k] ?? ""}"></label>`;
+  const feld = (k, l, s = "1") => `<label class="feld">${l}<input name="${k}" type="text" inputmode="decimal" autocomplete="off" value="${feldwert(z[k])}"></label>`;
   return `<header class="kopf"><h1>Einstellungen</h1><button class="chip" data-tun="tab" data-tab="heute">Fertig</button></header>
   <section><form data-form="ziele" class="stapel"><h2>Tagesziele</h2><p class="leise klein">Claude kann diese Werte per JSON setzen. Du kannst sie jederzeit ändern.</p>
-    <div class="gitter">${feld("kcal", "Kalorien (kcal)")}${feld("eiweiss", "Eiweiss (g)")}${feld("kohlenhydrate", "Kohlenhydrate (g)")}${feld("fett", "Fett (g)")}${feld("wasser_ml", "Wasser (ml)")}${feld("gewicht_kg", "Zielgewicht (kg)")}</div>
+    <div class="gitter">${feld("kcal", "Kalorien (kcal)")}${feld("eiweiss", "Eiweiß (g)")}${feld("kohlenhydrate", "Kohlenhydrate (g)")}${feld("fett", "Fett (g)")}${feld("wasser_ml", "Wasser (ml)")}${feld("gewicht_kg", "Zielgewicht (kg)")}</div>
     <p class="fehler" role="alert" hidden></p><button class="knopf zweit">Ziele speichern</button></form></section>
   <section class="block stapel"><h2>Zusammenfassung am Abend</h2>
     ${Push.pushMoeglich() ? `<label class="schalter">Mitteilung senden<input type="checkbox" id="pushAn" data-aendern="push" ${p.aktiv ? "checked" : ""}></label>
       <label class="feld">Uhrzeit<input type="time" id="pushZeit" data-aendern="pushZeit" value="${p.zeit || "20:30"}"></label>
       ${p.aktiv ? '<button class="knopf zweit" data-tun="pushTest">Testmitteilung senden</button>' : ""}
-      <p class="leise klein">Damit erinnert dich das iPhone auch an Koch-Timer, wenn du die App wechselst. Der Server kennt nur die Uhrzeiten und die Push-Adresse deines iPhones. Die Zahlen setzt dein iPhone selbst ein.</p>` : '<p class="leise">Mitteilungen funktionieren erst, wenn du die App über Teilen > «Zum Home-Bildschirm» installierst und von dort öffnest. Nötig ist iOS 16.4 oder neuer.</p>'}</section>
+      <p class="leise klein">Damit erinnert dich das iPhone auch an Koch-Timer, wenn du die App wechselst. Der Server kennt nur die Uhrzeiten und die Push-Adresse deines iPhones. Die Zahlen setzt dein iPhone selbst ein.</p>` : '<p class="leise">Mitteilungen funktionieren erst, wenn du die App über Teilen > „Zum Home-Bildschirm“ installierst und von dort öffnest. Nötig ist iOS 16.4 oder neuer.</p>'}</section>
   <section class="block stapel"><h2>Server-Code</h2>${D.besitzer ? '<p class="leise klein">Dein Server ist geschützt. Nur Geräte mit dem Code können dort Mitteilungen, Listen und Kalender anlegen.</p>' : '<p class="leise klein">Dieses Gerät ist noch nicht angemeldet. Ohne Code gibt es keine Mitteilungen, geteilten Listen und Kalender-Abos.</p><button class="knopf zweit" data-tun="serverCode">Code eingeben</button>'}</section>
   <section class="block stapel"><h2>Sicherung</h2><p class="leise klein">Deine Daten liegen nur auf diesem iPhone. Löschst du das App-Symbol, sind sie weg. Speichere darum ab und zu eine Sicherung. Die Datei ist nicht verschlüsselt, bewahre sie an einem privaten Ort auf. PIN und Zugänge sind nicht enthalten.</p>
     <button class="knopf zweit" data-tun="sicherung">Sicherung speichern</button>
@@ -144,7 +154,7 @@ function planHtml() {
   const l = D.plan.filter((p) => p.datum >= tag()).sort((a, b) => a.datum.localeCompare(b.datum) || MZ_REIHE(a) - MZ_REIHE(b));
   const tage = [...new Set(l.map((p) => p.datum))];
   return `${kuecheKopf()}${weiterKochen()}
-  ${l.length ? tage.map((d) => { const x = l.filter((p) => p.datum === d), k = x.reduce((a, p) => a + (planNaehr(p, D.rezepte)?.kcal || 0), 0); return `<section class="mahlzeit"><header><h2>${tagName(d)}<span class="leise klein" style="font-weight:400"> ${datumText(d, { day: "numeric", month: "long" })}</span></h2>${k ? `<span class="zahl">${n0(k)} kcal</span>` : ""}</header><ul class="liste">${x.map((p) => `<li><button data-tun="planOeffnen" data-id="${esc(p.id)}"><span><span class="name">${esc(p.name)}</span><small>${[mahlzeitName(p.mahlzeit), p.zeit, p.gegessen ? "eingetragen" : p.portionen === 0 ? "Reste" : portionenText(p.portionen)].filter(Boolean).join(", ")}</small></span><span class="wert">${planNaehr(p, D.rezepte) ? n0(planNaehr(p, D.rezepte).kcal) : ""}</span></button></li>`).join("")}</ul></section>`; }).join("") : "<p>Lass dir von Claude einen Essensplan machen. Er erscheint hier, bei den Mahlzeiten unter «Heute» und auf Wunsch in deinem Kalender.</p>"}
+  ${l.length ? tage.map((d) => { const x = l.filter((p) => p.datum === d), k = x.reduce((a, p) => a + (planNaehr(p, D.rezepte)?.kcal || 0), 0); return `<section class="mahlzeit"><header><h2>${tagName(d)}<span class="leise klein" style="font-weight:400"> ${datumText(d, { day: "numeric", month: "long" })}</span></h2>${k ? `<span class="zahl">${n0(k)} kcal</span>` : ""}</header><ul class="liste">${x.map((p) => `<li><button data-tun="planOeffnen" data-id="${esc(p.id)}"><span><span class="name">${esc(p.name)}</span><small>${[mahlzeitName(p.mahlzeit), p.zeit, p.gegessen ? "eingetragen" : p.portionen === 0 ? "Reste" : portionenText(p.portionen)].filter(Boolean).join(", ")}</small></span><span class="wert">${planNaehr(p, D.rezepte) ? n0(planNaehr(p, D.rezepte).kcal) : ""}</span></button></li>`).join("")}</ul></section>`; }).join("") : "<p>Lass dir von Claude einen Essensplan machen. Er erscheint hier, bei den Mahlzeiten unter „Heute“ und auf Wunsch in deinem Kalender.</p>"}
   <div class="stapel" style="margin-top:1.5rem">${l.length ? `<button class="knopf" data-tun="kalender">${D.kalender ? "Kalender verwalten" : "In den Kalender übernehmen"}</button>` : ""}<button class="knopf ${l.length ? "zweit" : ""}" data-tun="planAnfragen">Anfrage für Claude kopieren</button><button class="knopf zweit" data-tun="einfuegen">Plan von Claude einfügen</button></div>`;
 }
 const MZ_REIHE = (p) => ["fruehstueck", "mittag", "snack", "abend"].indexOf(p.mahlzeit);
@@ -156,7 +166,7 @@ function einkaufHtml() {
   <div class="stapel" style="margin-top:1.5rem">${offen.length ? `<button class="knopf" data-tun="listeTeilen">${D.listeTeil ? "Geteilte Liste verwalten" : "Liste teilen"}</button>` : ""}
     <button class="knopf ${offen.length ? "zweit" : ""}" data-tun="einkaufAnfragen">Anfrage für Claude kopieren</button><button class="knopf zweit" data-tun="einfuegen">Liste von Claude einfügen</button>
     ${zutatenAusPlan(D.plan, D.rezepte, tag(), plusTage(tag(), 6)).mahlzeiten ? '<button class="knopf zweit" data-tun="ausPlan">Ohne Claude aus dem Essensplan ergänzen</button>' : ""}</div>
-  <section class="block zeile" style="border-bottom:0"><div><h2>Lieblingsläden</h2><span class="leise klein">${la.length ? esc(la.join(", ")) + (D.laeden.plz ? `, PLZ ${esc(D.laeden.plz)}` : "") : "Damit Claude weiss, wo es Aktionen suchen soll."}</span></div><button class="chip" data-tun="laeden">${la.length ? "Ändern" : "Wählen"}</button></section>`;
+  <section class="block zeile" style="border-bottom:0"><div><h2>Lieblingsläden</h2><span class="leise klein">${la.length ? esc(la.join(", ")) + (D.laeden.plz ? `, PLZ ${esc(D.laeden.plz)}` : "") : "Damit Claude weiß, wo es Aktionen suchen soll."}</span></div><button class="chip" data-tun="laeden">${la.length ? "Ändern" : "Wählen"}</button></section>`;
 }
 /* Abgleich mit dem Server, nur wenn geteilt */
 let syncLaeuft = false;
@@ -181,7 +191,7 @@ function planBlatt(p) {
 }
 function kalenderBlatt() {
   oeffne(D.kalender ? "Kalender" : "In den Kalender übernehmen", D.kalender
-    ? `<p>Dein Essensplan ist mit dem Kalender verbunden. Änderungen erscheinen dort von selbst, je nach iPhone-Einstellung mit etwas Verzögerung.</p><div class="stapel"><a class="knopf" href="${Teilen.kalenderLink(D.kalender, true)}">In Apple Kalender abonnieren</a><button class="knopf zweit" data-tun="kalenderLink">Adresse kopieren</button><button class="knopf text" data-tun="kalenderAus">Kalender-Abo beenden</button></div><p class="leise klein">Nur wer die Adresse kennt, kann den Plan sehen. Für Google Kalender: Adresse kopieren und am Computer unter «Kalender per URL» einfügen.</p>`
+    ? `<p>Dein Essensplan ist mit dem Kalender verbunden. Änderungen erscheinen dort von selbst, je nach iPhone-Einstellung mit etwas Verzögerung.</p><div class="stapel"><a class="knopf" href="${Teilen.kalenderLink(D.kalender, true)}">In Apple Kalender abonnieren</a><button class="knopf zweit" data-tun="kalenderLink">Adresse kopieren</button><button class="knopf text" data-tun="kalenderAus">Kalender-Abo beenden</button></div><p class="leise klein">Nur wer die Adresse kennt, kann den Plan sehen. Für Google Kalender: Adresse kopieren und am Computer unter „Kalender per URL“ einfügen.</p>`
     : `<p><b>Abo:</b> Der Kalender aktualisiert sich, wenn sich der Plan ändert. Dafür liegt der Essensplan unter einer geheimen Adresse auf deinem Cloudflare-Server, dein Tagebuch nicht.</p><button class="knopf" data-tun="kalenderAn">Abo erstellen</button><p><b>Datei:</b> Einmalig übertragen. Spätere Änderungen kommen nicht an.</p><button class="knopf zweit" data-tun="kalenderDatei">Als Kalenderdatei teilen</button>`);
 }
 // Meldet das Gerät beim Server an und führt danach aus, was der Mensch eigentlich wollte
@@ -204,7 +214,7 @@ function teilenBlatt() {
     : `<p><b>Gemeinsame Liste:</b> Alle mit Link und PIN haken auf derselben Liste ab, ohne App oder Konto. Dafür liegt die Einkaufsliste auf deinem Cloudflare-Server.</p>${D.listeTeil ? "<p class=\"fehler\">Dein bisheriger Link hat noch keine PIN. Bis du eine setzt, ist er gesperrt.</p>" : ""}<button class="knopf" data-tun="teilenPin">PIN festlegen und Link erstellen</button><p><b>Text:</b> Die Liste, wie sie jetzt ist, zum Beispiel für WhatsApp.</p><button class="knopf zweit" data-tun="textSenden">Als Text senden</button>`);
 }
 function laedenBlatt() {
-  const an = D.laeden?.laeden || [], alle = [...new Set(["Migros", "Coop", "Denner", "Aldi", "Lidl", "Volg", "Spar", ...an])];
+  const an = D.laeden?.laeden || [], alle = [...new Set(["Rewe", "Edeka", "Aldi", "Lidl", "Kaufland", "Penny", "Netto", "dm", "Rossmann", ...an])];
   oeffne("Lieblingsläden", `<form data-form="laeden" class="stapel" style="gap:1rem"><div class="chips" role="group" aria-label="Läden">${alle.map((l) => `<button type="button" class="chip" data-tun="laden" aria-pressed="${an.includes(l)}">${esc(l)}</button>`).join("")}</div>
     <div class="gitter"><label class="feld">Weiterer Laden<input name="weiterer" maxlength="40" autocomplete="off"></label><label class="feld">PLZ (freiwillig)<input name="plz" inputmode="numeric" maxlength="5" autocomplete="postal-code" value="${esc(D.laeden?.plz || "")}"></label></div><p class="leise klein">Die PLZ hilft bei regionalen Aktionen. Sie steht nur in der Anfrage, die du Claude schickst.</p><button class="knopf">Speichern</button></form>`);
 }
@@ -212,7 +222,7 @@ async function senden(daten, kopie) { if (navigator.share) { try { await navigat
 
 function rezepteHtml() {
   return `${kuecheKopf()}${weiterKochen()}
-  ${D.rezepte.length ? `<ul class="liste">${D.rezepte.map((r) => `<li><button data-tun="rezept" data-id="${esc(r.id)}"><span><span class="name">${esc(r.name)}</span><small>${[portionenText(r.portionen), r.zeit && `${r.zeit} Min.`].filter(Boolean).join(", ")}</small></span>${r.naehr ? `<span class="wert">${n0(r.naehr.kcal)} kcal</span>` : ""}</button></li>`).join("")}</ul>` : `<p>Entwickle mit Claude ein Rezept und bitte im Chat: «Speichere das Rezept für die App.» Kopiere dann den Code-Block und füge ihn hier ein.</p>${D.anweisung !== ANWEISUNG_VERSION ? '<p class="leise klein" style="margin-top:.5rem">Kopiere vorher unter «Coach» die aktuelle Projektanweisung in dein Claude-Projekt.</p>' : ""}`}
+  ${D.rezepte.length ? `<ul class="liste">${D.rezepte.map((r) => `<li><button data-tun="rezept" data-id="${esc(r.id)}"><span><span class="name">${esc(r.name)}</span><small>${[portionenText(r.portionen), r.zeit && `${r.zeit} Min.`].filter(Boolean).join(", ")}</small></span>${r.naehr ? `<span class="wert">${n0(r.naehr.kcal)} kcal</span>` : ""}</button></li>`).join("")}</ul>` : `<p>Entwickle mit Claude ein Rezept und bitte im Chat: „Speichere das Rezept für die App.“ Kopiere dann den Code-Block und füge ihn hier ein.</p>${D.anweisung !== ANWEISUNG_VERSION ? '<p class="leise klein" style="margin-top:.5rem">Kopiere vorher unter „Coach“ die aktuelle Projektanweisung in dein Claude-Projekt.</p>' : ""}`}
   <div class="stapel" style="margin-top:1.25rem"><button class="knopf" data-tun="einfuegen">Rezept von Claude einfügen</button></div>`;
 }
 function rezeptHtml() {
@@ -248,7 +258,7 @@ function melde(text, knopf, tun) {
 
 /* ---------- Blätter ---------- */
 function oeffne(titel, inhalt) {
-  blatt.innerHTML = `<div class="blatt"><header><h2 id="blattTitel">${esc(titel)}</h2><button class="pfeil" data-tun="zu" aria-label="Schliessen">${icon("zu")}</button></header>${inhalt}</div>`;
+  blatt.innerHTML = `<div class="blatt"><header><h2 id="blattTitel">${esc(titel)}</h2><button class="pfeil" data-tun="zu" aria-label="Schließen">${icon("zu")}</button></header>${inhalt}</div>`;
   blatt.setAttribute("aria-labelledby", "blattTitel");
   if (!blatt.open) blatt.showModal();
   blatt.scrollTop = 0;
@@ -287,7 +297,7 @@ function suchen(q) {
   const rang = (l) => (falten(l.name).startsWith(w[0]) ? 0 : 1);
   const rz = D.rezepte.filter((r) => r.naehr).map((r) => ({ rezept: r, name: r.name, marke: "", kcal: r.naehr.kcal }));
   S.treffer = [...rz, ...D.produkte, ...BASIS].filter(passt).sort((a, b) => rang(a) - rang(b)).slice(0, 25);
-  ziel.innerHTML = `<ul class="liste">${S.treffer.map(lmZeile).join("")}</ul>${S.treffer.length ? "" : '<p class="leise">Auf dem Gerät nicht gefunden.</p>'}<div id="online"><button class="knopf zweit" style="margin-top:.75rem" data-tun="onlineSuche">Online nach «${esc(q.trim())}» suchen</button></div>`;
+  ziel.innerHTML = `<ul class="liste">${S.treffer.map(lmZeile).join("")}</ul>${S.treffer.length ? "" : '<p class="leise">Auf dem Gerät nicht gefunden.</p>'}<div id="online"><button class="knopf zweit" style="margin-top:.75rem" data-tun="onlineSuche">Online nach „${esc(q.trim())}“ suchen</button></div>`;
 }
 async function holen(urls) {
   let letzter;
@@ -315,7 +325,7 @@ function portionBlatt(l, eintrag) {
   S.wahl = { l, eintrag };
   const ch = [[l.portion, "1 Portion"], [100, null], [l.packung, "Ganze Packung"]].filter((c, i, a) => c[0] && a.findIndex((x) => x[0] === c[0]) === i);
   oeffne(l.name, `<form data-form="portion" class="stapel" style="gap:1rem"><p class="leise">${l.marke ? esc(l.marke) + ", " : ""}${n0(l.kcal)} kcal pro 100 ${l.einheit}${ampelLebensmittel(l) ? `<br>${zeichen(ampelLebensmittel(l), true)} <span>${ampelLebensmittel(l).wort}</span>` : ""}</p>
-    <label class="feld">Menge in ${l.einheit}<input id="menge" type="text" inputmode="decimal" value="${menge}" autocomplete="off"></label>
+    <label class="feld">Menge in ${l.einheit}<input id="menge" type="text" inputmode="decimal" value="${feldwert(menge)}" autocomplete="off"></label>
     <div class="chips">${ch.map(([m, t]) => `<button type="button" class="chip" data-tun="menge" data-m="${m}">${t ? `${t} (${n0(m)} ${l.einheit})` : `${n0(m)} ${l.einheit}`}</button>`).join("")}</div>
     <div class="rechnung" id="rechnung"></div>${mzWahl(S.mahlzeit)}
     <button class="knopf">${eintrag && !eintrag.offen ? "Speichern" : "Eintragen"}</button>${eintrag ? '<button type="button" class="knopf text" data-tun="loeschen">Eintrag löschen</button>' : ""}</form>`);
@@ -323,14 +333,14 @@ function portionBlatt(l, eintrag) {
 }
 function rezeptPortionBlatt(r, eintrag) {
   S.wahl = { r, eintrag };
-  oeffne(r.name, `<form data-form="rezeptPortion" class="stapel" style="gap:1rem"><label class="feld">Wie viele Portionen?<input id="anzahl" type="text" inputmode="decimal" value="${eintrag?.anzahl ?? 1}" autocomplete="off"></label>
+  oeffne(r.name, `<form data-form="rezeptPortion" class="stapel" style="gap:1rem"><label class="feld">Wie viele Portionen?<input id="anzahl" type="text" inputmode="decimal" value="${feldwert(eintrag?.anzahl ?? 1)}" autocomplete="off"></label>
     <div class="chips">${[0.5, 1, 1.5, 2].map((n) => `<button type="button" class="chip" data-tun="anzahl" data-n="${n}">${mengeText(n, "")}</button>`).join("")}</div>
     <div class="rechnung" id="rechnung"></div>${mzWahl(S.mahlzeit)}<button class="knopf">${eintrag ? "Speichern" : "Eintragen"}</button>${eintrag ? '<button type="button" class="knopf text" data-tun="loeschen">Eintrag löschen</button>' : ""}</form>`);
   rezeptRechnen(); $("#anzahl").addEventListener("input", rezeptRechnen);
 }
 function rezeptRechnen() {
-  const n = zahl($("#anzahl").value), p = rezeptEintrag(S.wahl.r, n > 0 ? n : 0);
-  $("#rechnung").innerHTML = `<b class="zahl">${n0(p.kcal)} kcal</b><span class="leise zahl klein">Eiweiss ${n1(p.eiweiss)} g, KH ${n1(p.kohlenhydrate)} g, Fett ${n1(p.fett)} g</span>`;
+  const n = eingabe($("#anzahl").value), p = rezeptEintrag(S.wahl.r, n > 0 ? n : 0);
+  $("#rechnung").innerHTML = `<b class="zahl">${n0(p.kcal)} kcal</b><span class="leise zahl klein">Eiweiß ${n1(p.eiweiss)} g, KH ${n1(p.kohlenhydrate)} g, Fett ${n1(p.fett)} g</span>`;
 }
 function kochModus(r, portionen) {
   Kochen.oeffnen(r, portionen, { push: !!D.push?.aktiv, zu: zeigen, eintragen: (x) => { S.datum = tag(); S.mahlzeit = mahlzeitNachUhr(); rezeptPortionBlatt(x); } });
@@ -338,13 +348,13 @@ function kochModus(r, portionen) {
 function ampelBlatt() {
   const d = S.datum, am = ampelAm(d);
   oeffne("So liest du die Ampel", `<table class="tabelle ampeltab"><tbody>${[["kcal", "Kalorien"], ...MAKROS, ["wasser", "Wasser"]].map(([k, n]) => `<tr><th scope="row">${n}</th><td>${am[k].wort}${zeichen(am[k], true)}</td></tr>`).join("")}</tbody></table>
-    <ul class="liste-punkte klein"><li><b>Kalorien:</b> Grün bis zum Ziel, Gelb bis 10 % darüber, danach Rot. Ist der Tag vorbei und du bist unter 70 %, wird es Gelb. Zu wenig ist auch kein Ziel.</li><li><b>Eiweiss und Wasser:</b> Grün ab 90 % des Ziels. Rot gibt es erst ab 20 Uhr, wenn du unter 60 % bist.</li><li><b>Kohlenhydrate und Fett:</b> Gelb ab 5 % und Rot ab 20 % über dem Richtwert.</li><li><b>Lebensmittel:</b> Hier zeigt die Ampel die Energiedichte. Grün heisst unter 150 kcal pro 100 g, Rot über 250. Rot heisst nicht ungesund: Auch Nüsse und Olivenöl sind energiereich.</li></ul>`);
+    <ul class="liste-punkte klein"><li><b>Kalorien:</b> Grün bis zum Ziel, Gelb bis 10 % darüber, danach Rot. Ist der Tag vorbei und du bist unter 70 %, wird es Gelb. Zu wenig ist auch kein Ziel.</li><li><b>Eiweiß und Wasser:</b> Grün ab 90 % des Ziels. Rot gibt es erst ab 20 Uhr, wenn du unter 60 % bist.</li><li><b>Kohlenhydrate und Fett:</b> Gelb ab 5 % und Rot ab 20 % über dem Richtwert.</li><li><b>Lebensmittel:</b> Hier zeigt die Ampel die Energiedichte. Grün heißt unter 150 kcal pro 100 g, Rot über 250. Rot heißt nicht ungesund: Auch Nüsse und Olivenöl sind energiereich.</li></ul>`);
 }
 function rechnen() {
-  const m = zahl($("#menge").value), p = portion(S.wahl.l, Number.isFinite(m) ? m : 0);
-  $("#rechnung").innerHTML = `<b class="zahl">${n0(p.kcal)} kcal</b><span class="leise zahl klein">Eiweiss ${n1(p.eiweiss)} g, KH ${n1(p.kohlenhydrate)} g, Fett ${n1(p.fett)} g</span>`;
+  const m = eingabe($("#menge").value), p = portion(S.wahl.l, Number.isFinite(m) ? m : 0);
+  $("#rechnung").innerHTML = `<b class="zahl">${n0(p.kcal)} kcal</b><span class="leise zahl klein">Eiweiß ${n1(p.eiweiss)} g, KH ${n1(p.kohlenhydrate)} g, Fett ${n1(p.fett)} g</span>`;
 }
-const nf = (k, l, v, pflicht) => `<label class="feld">${l}<input name="${k}" type="text" inputmode="decimal" autocomplete="off" value="${v ?? ""}" ${pflicht ? "required" : ""}></label>`;
+const nf = (k, l, v, pflicht) => `<label class="feld">${l}<input name="${k}" type="text" inputmode="decimal" autocomplete="off" value="${feldwert(v)}" ${pflicht ? "required" : ""}></label>`;
 
 function selbstBlatt(eintrag) {
   S.wahl = { eintrag };
@@ -352,14 +362,14 @@ function selbstBlatt(eintrag) {
   oeffne(eintrag ? "Eintrag bearbeiten" : "Selbst eingeben", `<form data-form="selbst" class="stapel" style="gap:1rem">
     <label class="feld">Was hast du gegessen?<input name="name" required maxlength="120" autocomplete="off" value="${esc(name)}"></label>
     <div class="gitter">${nf("kcal", "Kalorien (kcal)", e.kcal, true)}<label class="feld">Menge (freiwillig)<input name="menge" maxlength="60" autocomplete="off" value="${esc(e.menge ?? "")}"></label></div>
-    <div class="gitter drei">${nf("eiweiss", "Eiweiss (g)", e.eiweiss)}${nf("kohlenhydrate", "KH (g)", e.kohlenhydrate)}${nf("fett", "Fett (g)", e.fett)}</div>
+    <div class="gitter drei">${nf("eiweiss", "Eiweiß (g)", e.eiweiss)}${nf("kohlenhydrate", "KH (g)", e.kohlenhydrate)}${nf("fett", "Fett (g)", e.fett)}</div>
     ${mzWahl(S.mahlzeit)}<p class="fehler" role="alert" hidden></p><button class="knopf">${eintrag ? "Speichern" : "Eintragen"}</button>${eintrag ? '<button type="button" class="knopf text" data-tun="loeschen">Eintrag löschen</button>' : ""}</form>`);
 }
 function produktBlatt(code, grund, eintrag) {
   S.wahl = { code, eintrag };
   oeffne("Produkt anlegen", `<form data-form="produkt" class="stapel" style="gap:1rem"><p>${esc(grund)}</p><p class="leise klein">Barcode ${esc(code)}. Tippe die Werte pro 100 g von der Packung ab, dann kennt die App das Produkt ab jetzt auch offline.</p>
     <label class="feld">Name<input name="name" required maxlength="120" autocomplete="off"></label>
-    <div class="gitter">${nf("kcal", "kcal pro 100 g", "", true)}${nf("eiweiss", "Eiweiss (g)")}${nf("kohlenhydrate", "Kohlenhydrate (g)")}${nf("fett", "Fett (g)")}${nf("portion", "1 Portion (g)")}</div>
+    <div class="gitter">${nf("kcal", "kcal pro 100 g", "", true)}${nf("eiweiss", "Eiweiß (g)")}${nf("kohlenhydrate", "Kohlenhydrate (g)")}${nf("fett", "Fett (g)")}${nf("portion", "1 Portion (g)")}</div>
     <p class="fehler" role="alert" hidden></p><button class="knopf">Weiter zur Menge</button>
     ${!navigator.onLine && !eintrag ? '<button type="button" class="knopf zweit" data-tun="merken">Merken und später laden</button>' : ""}${eintrag ? '<button type="button" class="knopf text" data-tun="loeschen">Eintrag löschen</button>' : ""}</form>`);
 }
@@ -367,7 +377,7 @@ function produktBlatt(code, grund, eintrag) {
 /* ---------- Scannen ---------- */
 async function scannen() {
   zu();
-  kamera.innerHTML = `<video playsinline muted autoplay></video><div class="rahmen"></div><div class="oben"><button class="chip" data-tun="kameraZu">Schliessen</button><button class="chip" data-tun="licht" hidden>Licht</button></div>
+  kamera.innerHTML = `<video playsinline muted autoplay></video><div class="rahmen"></div><div class="oben"><button class="chip" data-tun="kameraZu">Schließen</button><button class="chip" data-tun="licht" hidden>Licht</button></div>
     <div class="unten"><p id="kstatus" role="status">Kamera startet …</p><div class="gitter"><label class="chip">Foto wählen<input type="file" accept="image/*" data-aendern="foto"></label><button class="chip" data-tun="nummer">Nummer tippen</button></div></div>`;
   kamera.showModal();
   try {
@@ -399,7 +409,7 @@ async function gescannt(code) {
     const r = await produktLaden(code);
     if (!blatt.open) return;
     if (r.p) { r.p.code = code; await DB.schreiben([["produkte", "put", r.p]]); D.produkte.push(r.p); return portionBlatt(r.p); }
-    produktBlatt(code, r.gefunden ? `Für «${r.name || "dieses Produkt"}» sind online keine Kalorien hinterlegt.` : /^2\d{12}$/.test(code) ? "Das ist ein Etikett von der Waage im Laden. Solche Codes gelten nur im Laden selbst." : "Dieses Produkt ist online nicht erfasst.");
+    produktBlatt(code, r.gefunden ? `Für „${r.name || "dieses Produkt"}“ sind online keine Kalorien hinterlegt.` : /^2\d{12}$/.test(code) ? "Das ist ein Etikett von der Waage im Laden. Solche Codes gelten nur im Laden selbst." : "Dieses Produkt ist online nicht erfasst.");
     if (r.name) $("[name=name]", blatt).value = r.name;
   } catch { if (blatt.open) produktBlatt(code, "Die Produktdatenbank antwortet gerade nicht."); }
 }
@@ -431,15 +441,16 @@ function vorschau(text) {
   const r = importPruefen(text, new Set(D.eintraege.map((e) => e.id)));
   S.plan = r.plan;
   const p = r.plan, fl = r.fehler.length ? `<div><h2>${r.ok ? "Wird nicht übernommen" : "Das hat nicht geklappt"}</h2><ul class="liste-punkte">${r.fehler.map((f) => `<li>${esc(f)}</li>`).join("")}</ul></div>` : "";
-  if (!r.ok) return oeffne("Antwort von Claude", `${fl}<button class="knopf zweit" data-tun="zu">Schliessen</button>`);
+  if (!r.ok) return oeffne("Antwort von Claude", `${fl}<button class="knopf zweit" data-tun="zu">Schließen</button>`);
   const doppelt = D.importe.includes(fingerabdruck(p));
-  const ZN = { kcal: ["Kalorien", "kcal"], eiweiss: ["Eiweiss", "g"], kohlenhydrate: ["Kohlenhydrate", "g"], fett: ["Fett", "g"], wasser_ml: ["Wasser", "ml"], gewicht_kg: ["Zielgewicht", "kg"] }, alt = zieleAm(D.ziele, tag());
+  const ZN = { kcal: ["Kalorien", "kcal"], eiweiss: ["Eiweiß", "g"], kohlenhydrate: ["Kohlenhydrate", "g"], fett: ["Fett", "g"], wasser_ml: ["Wasser", "ml"], gewicht_kg: ["Zielgewicht", "kg"] }, alt = zieleAm(D.ziele, tag());
   const teile = [];
   if (doppelt) teile.push('<p class="fehler">Genau diese Antwort hast du schon einmal übernommen.</p>');
   if (p.eintraege.length) teile.push(`<div><h2>${p.eintraege.length} ${p.eintraege.length === 1 ? "Eintrag" : "Einträge"}, ${n0(summe(p.eintraege).kcal)} kcal</h2><ul class="liste">${p.eintraege.map((e) => `<li class="zeile"><span>${esc(e.name)}<small>${esc([mahlzeitName(e.mahlzeit), tagName(e.datum), e.menge].filter(Boolean).join(", "))}</small></span><span class="wert">${n0(e.kcal)}</span></li>`).join("")}</ul></div>`);
   if (p.ziele) teile.push(`<div><h2>Neue Ziele ab heute</h2><table class="tabelle"><tbody>${Object.entries(p.ziele).map(([k, v]) => `<tr><th scope="row">${ZN[k][0]}</th><td class="leise">${alt[k] ? n1(alt[k]) : "–"}</td><td><b>${n1(v)} ${ZN[k][1]}</b></td></tr>`).join("")}</tbody></table></div>`);
   if (p.wasser.length) teile.push(`<p>Wasser: ${p.wasser.map((w) => `+${n0(w.ml)} ml (${tagName(w.datum)})`).join(", ")}</p>`);
   if (p.gewicht.length) teile.push(`<p>Gewicht: ${p.gewicht.map((w) => `${n1(w.kg)} kg (${tagName(w.datum)})`).join(", ")}</p>`);
+  if (p.koerper.length) teile.push(`<div><h2>Körperwerte</h2><table class="tabelle"><tbody>${p.koerper.flatMap((x) => Object.entries(x.werte).map(([k, v]) => `<tr><th scope="row">${mass(k)[1]}<span class="leise">, ${tagName(x.datum)}</span></th><td>${n1(v)} ${mass(k)[2]}</td></tr>`)).join("")}</tbody></table></div>`);
   if (p.lebensmittel.length) teile.push(`<p>Neu in deiner Liste: ${p.lebensmittel.map((l) => esc(l.name)).join(", ")}</p>`);
   if (p.rezepte.length) teile.push(`<div><h2>${p.rezepte.length === 1 ? "Rezept" : `${p.rezepte.length} Rezepte`}</h2><ul class="liste">${p.rezepte.map((x) => `<li class="zeile"><span>${esc(x.name)}<small>${x.zutaten.length} Zutaten, ${x.schritte.length} ${x.schritte.length === 1 ? "Schritt" : "Schritte"}${gleichesRezept(x) ? ". Ersetzt dein gespeichertes Rezept." : ""}</small></span>${x.naehr ? `<span class="wert">${n0(x.naehr.kcal)} kcal</span>` : ""}</li>`).join("")}</ul></div>`);
   if (p.essensplan.length) teile.push(`<div><h2>Essensplan</h2><ul class="liste">${p.essensplan.map((x) => `<li class="zeile"><span>${esc(x.name)}<small>${datumText(x.datum, { weekday: "short", day: "numeric", month: "numeric" })}, ${mahlzeitName(x.mahlzeit)}</small></span><span class="wert">${x.naehr ? n0(x.naehr.kcal) : ""}</span></li>`).join("")}</ul></div>`);
@@ -458,6 +469,7 @@ async function uebernehmen() {
   const tageNeu = new Map(), hole = (d) => { if (!tageNeu.has(d)) tageNeu.set(d, { ...tagDaten(d) }); return tageNeu.get(d); };
   for (const w of p.wasser) { const t = hole(w.datum); t.wasser = (t.wasser || 0) + w.ml; }
   for (const g of p.gewicht) hole(g.datum).gewicht = g.kg;
+  for (const x of p.koerper) { const t = hole(x.datum); t.koerper = { ...(t.koerper || {}), ...x.werte }; }
   const zurueck = { ids: p.eintraege.map((e) => e.id), geloescht: D.eintraege.filter((e) => p.loeschen.includes(e.id)), tage: [...tageNeu.keys()].map((d) => tagDaten(d)), ziele: p.ziele ? D.ziele : null, codes: p.lebensmittel.map((l) => l.code), notiz: p.notiz ? D.notiz ?? null : undefined, importe: D.importe, rezepte: p.rezepte.map((r) => r.id), rezepteAlt: ersetzt };
   const planWeg = D.plan.filter((x) => p.essensplan.some((y) => y.datum === x.datum && y.mahlzeit === x.mahlzeit) && !x.gegessen);
   const listeWeg = p.einkauf.length ? D.liste.filter((x) => !x.weg && !x.ok && (p.einkaufErsetzen || p.einkauf.some((y) => y.name.toLowerCase() === x.name.toLowerCase()))) : [];
@@ -506,10 +518,16 @@ const TUN = {
   bearbeiten: (b) => { const e = D.eintraege.find((x) => x.id === b.dataset.id); S.mahlzeit = e.mahlzeit; e.offen ? produktBlatt(e.code, "Die Nährwerte fehlen noch.", e) : e.rz ? rezeptPortionBlatt(e.rz, e) : e.lm ? portionBlatt(e.lm, e) : selbstBlatt(e); },
   loeschen: async () => { const e = S.wahl.eintrag; zu(); await sichern([["eintraege", "del", e.id]]); melde("Eintrag gelöscht", "Rückgängig", () => sichern([["eintraege", "put", e]])); },
   mz: (b) => { S.mahlzeit = b.dataset.mz; b.parentNode.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b)); },
-  menge: (b) => { $("#menge").value = b.dataset.m; rechnen(); },
+  menge: (b) => { $("#menge").value = feldwert(b.dataset.m); rechnen(); },
   merken: async () => { const code = S.wahl.code, name = $("[name=name]", blatt).value.trim(); zu(); await sichern([["eintraege", "put", { id: neueId(), datum: S.datum, mahlzeit: S.mahlzeit, name: name || `Barcode ${code}`, menge: "", kcal: 0, eiweiss: 0, kohlenhydrate: 0, fett: 0, offen: true, code, erstellt: Date.now() }]]); melde("Gemerkt. Die Werte kommen, sobald du online bist."); },
   wasser: (b) => { const t = tagDaten(S.datum); return sichern([["tage", "put", { ...t, wasser: Math.max(0, (t.wasser || 0) + +b.dataset.ml) }]]); },
-  gewicht: () => { const t = tagDaten(S.datum), g = letztesGewicht(S.datum); oeffne("Gewicht eintragen", `<form data-form="gewicht" class="stapel"><label class="feld">Gewicht in kg<input name="kg" type="text" inputmode="decimal" autocomplete="off" value="${t.gewicht ?? g?.gewicht ?? ""}" required></label><p class="fehler" role="alert" hidden></p><button class="knopf">Eintragen</button></form>`); },
+  mass: (b) => { S.mass = b.dataset.mass; const y = scrollY; zeigen(); scrollTo(0, y); },
+  gewicht: () => {
+    const t = tagDaten(S.datum), alt = D.tage.filter((x) => x.datum < S.datum).sort((a, b) => b.datum.localeCompare(a.datum));
+    const feld = ([k, n, e]) => { const l = alt.find((x) => massWert(x, k)); return `<label class="feld">${n} (${e})<input name="${k === "gewicht" ? "kg" : k}" type="text" inputmode="decimal" autocomplete="off" value="${feldwert(massWert(t, k))}" placeholder="${l ? `zuletzt ${n1(massWert(l, k))}` : ""}"></label>`; };
+    const u = MASSE.slice(2), auf = D.tage.some((x) => u.some(([k]) => massWert(x, k)));
+    oeffne("Körperwerte eintragen", `<form data-form="gewicht" class="stapel" style="gap:1rem"><p class="leise klein">Für ${tagName(S.datum) === "Heute" ? "heute" : datumText(S.datum)}. Lass leer, was du nicht gemessen hast. Miss möglichst immer zur gleichen Tageszeit und an derselben Stelle.</p><div class="gitter">${MASSE.slice(0, 2).map(feld).join("")}</div><details ${auf ? "open" : ""}><summary>Umfänge ${icon("rechts")}</summary><div class="gitter">${u.map(feld).join("")}</div></details><p class="fehler" role="alert" hidden></p><button class="knopf">Speichern</button></form>`);
+  },
   zeitraum: (b) => { S.zeitraum = +b.dataset.n; S.gewaehlt = null; zeigen(); },
   tagWaehlen: (b) => { S.gewaehlt = b.dataset.datum; const y = scrollY; zeigen(); scrollTo(0, y); },
   tagOeffnen: (b) => { S.datum = b.dataset.datum; wechseln("heute"); },
@@ -540,7 +558,7 @@ const TUN = {
   teilenAus: async () => { zu(); await Teilen.beenden("liste"); D.listeTeil = null; zeigen(); melde("Die Liste wird nicht mehr geteilt"); },
   linkSenden: () => { const url = Teilen.listenLink(D.listeTeil); return senden({ title: "Einkaufsliste", url }, url); },
   textSenden: () => { const t = listeText(D.liste); return senden({ text: t }, t); },
-  kalenderAn: async (b) => { if (!D.besitzer) return serverCodeBlatt(kalenderBlatt); b.disabled = true; try { D.kalender = await Teilen.starten("kalender", { plan: planFuerKalender() }); kalenderBlatt(); } catch (e) { if (e.name === "CodeFehlt") return codeAbgelaufen(); b.disabled = false; zu(); melde("Das Abo liess sich nicht erstellen. Dafür brauchst du Internet."); } },
+  kalenderAn: async (b) => { if (!D.besitzer) return serverCodeBlatt(kalenderBlatt); b.disabled = true; try { D.kalender = await Teilen.starten("kalender", { plan: planFuerKalender() }); kalenderBlatt(); } catch (e) { if (e.name === "CodeFehlt") return codeAbgelaufen(); b.disabled = false; zu(); melde("Das Abo ließ sich nicht erstellen. Dafür brauchst du Internet."); } },
   kalenderAus: async () => { zu(); await Teilen.beenden("kalender"); D.kalender = null; zeigen(); melde("Kalender-Abo beendet. Entferne es auch in Apple Kalender."); },
   kalenderLink: () => { zu(); return kopieren(Teilen.kalenderLink(D.kalender), "Adresse kopiert"); },
   kalenderDatei: async () => {
@@ -553,7 +571,7 @@ const TUN = {
   kochen: () => kochModus(D.rezepte.find((r) => r.id === S.rezept), S.portionen),
   weiterKochen: () => kochModus(D.rezepte.find((r) => r.id === Kochen.stand().id)),
   rezeptEintragen: () => { S.datum = tag(); S.mahlzeit = mahlzeitNachUhr(); rezeptPortionBlatt(D.rezepte.find((r) => r.id === S.rezept)); },
-  anzahl: (b) => { $("#anzahl").value = b.dataset.n; rezeptRechnen(); },
+  anzahl: (b) => { $("#anzahl").value = feldwert(b.dataset.n); rezeptRechnen(); },
   rezeptKopieren: () => kopieren(rezeptFuerClaude(D.rezepte.find((r) => r.id === S.rezept)), "Kopiert. Füge es in Claude ein und schreib, was anders sein soll."),
   rezeptLoeschen: async () => { const r = D.rezepte.find((x) => x.id === S.rezept); await Kochen.verwerfen(r.id); S.tab = "rezepte"; await sichern([["rezepte", "del", r.id]]); scrollTo(0, 0); melde("Rezept gelöscht", "Rückgängig", () => sichern([["rezepte", "put", r]])); },
   einfuegen: async () => { let t; try { t = await navigator.clipboard.readText(); } catch { return oeffne("Antwort von Claude einfügen", `<textarea id="importtext2" aria-label="JSON von Claude" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea><button class="knopf" data-tun="textPruefen2">Vorschau anzeigen</button>`); } vorschau(t); },
@@ -615,38 +633,48 @@ const FORM = {
     zu(); await sichern([["kv", "put", { k: "laeden", v: { laeden: [...new Set(l)].slice(0, 8), plz: d.plz.replace(/\D/g, "") } }]]); melde("Lieblingsläden gespeichert");
   },
   rezeptPortion: async () => {
-    const n = zahl($("#anzahl").value); if (!(n > 0 && n <= 20)) return;
+    const n = eingabe($("#anzahl").value); if (!(n > 0 && n <= 20)) return;
     const { r, eintrag: a } = S.wahl; zu();
     await sichern([["eintraege", "put", { ...rezeptEintrag(r, n), id: a?.id || neueId(), datum: a?.datum || S.datum, mahlzeit: S.mahlzeit, erstellt: a?.erstellt || Date.now() }]]);
     melde(`${r.name} ${a ? "gespeichert" : "eingetragen"}`);
   },
   portion: async (f) => {
-    const g = zahl($("#menge").value); if (!(g > 0 && g <= 5000)) return melde("Gib eine Menge zwischen 1 und 5000 ein.");
+    const g = eingabe($("#menge").value); if (!(g > 0 && g <= 5000)) return melde("Gib eine Menge zwischen 1 und 5000 ein.");
     const { l, eintrag } = S.wahl, e = neuerEintrag(l, g, eintrag); e.mahlzeit = S.mahlzeit;
     zu(); const ae = [["eintraege", "put", e]];
     if (l.quelle === "off") ae.push(["produkte", "put", l]);
     await sichern(ae); melde(`${l.name}: ${n0(e.kcal)} kcal ${eintrag && !eintrag.offen ? "gespeichert" : "eingetragen"}`);
   },
   selbst: async (f, d) => {
-    const kcal = zahl(d.kcal), w = (k) => { const x = zahl(d[k]); return Number.isFinite(x) && x >= 0 ? x : 0; };
-    if (!d.name.trim() || !(kcal >= 0 && kcal <= 10000)) return zeigFehler(f, "Gib einen Namen und Kalorien zwischen 0 und 10’000 ein.");
+    const kcal = eingabe(d.kcal), w = (k) => { const x = eingabe(d[k]); return Number.isFinite(x) && x >= 0 ? x : 0; };
+    if (!d.name.trim() || !(kcal >= 0 && kcal <= 10000)) return zeigFehler(f, "Gib einen Namen und Kalorien zwischen 0 und 10.000 ein.");
     const a = S.wahl.eintrag; zu();
     await sichern([["eintraege", "put", { id: a?.id || neueId(), datum: a?.datum || S.datum, mahlzeit: S.mahlzeit, name: d.name.trim(), menge: d.menge.trim(), kcal: Math.round(kcal), eiweiss: w("eiweiss"), kohlenhydrate: w("kohlenhydrate"), fett: w("fett"), erstellt: a?.erstellt || Date.now(), quelle: a?.quelle }]]);
     melde(a ? "Gespeichert" : `${d.name.trim()} eingetragen`);
   },
   produkt: async (f, d) => {
-    const kcal = zahl(d.kcal), w = (k) => { const x = zahl(d[k]); return Number.isFinite(x) && x >= 0 && x <= 100 ? x : 0; };
+    const kcal = eingabe(d.kcal), w = (k) => { const x = eingabe(d[k]); return Number.isFinite(x) && x >= 0 && x <= 100 ? x : 0; };
     if (!d.name.trim() || !(kcal >= 0 && kcal <= 950)) return zeigFehler(f, "Prüfe Name und Kalorien. Pro 100 g sind höchstens 950 kcal möglich.");
-    const { code, eintrag } = S.wahl, po = zahl(d.portion);
+    const { code, eintrag } = S.wahl, po = eingabe(d.portion);
     const l = { code, name: d.name.trim(), marke: "", kcal: Math.round(kcal), eiweiss: w("eiweiss"), kohlenhydrate: w("kohlenhydrate"), fett: w("fett"), portion: po > 0 && po <= 3000 ? po : null, packung: null, einheit: "g", quelle: "eigen" };
     await DB.schreiben([["produkte", "put", l]]); D.produkte = [...D.produkte.filter((p) => p.code !== code), l]; portionBlatt(l, eintrag);
   },
   nummer: (f, d) => { const c = d.code.replace(/\D/g, ""); if (!pruefziffer(c)) return zeigFehler(f, "Diese Nummer stimmt nicht. Tippe alle 8 oder 13 Ziffern ab."); return gescannt(normal(c)); },
-  gewicht: async (f, d) => { const kg = zahl(d.kg); if (!(kg >= 20 && kg <= 400)) return zeigFehler(f, "Gib ein Gewicht zwischen 20 und 400 kg ein."); zu(); await sichern([["tage", "put", { ...tagDaten(S.datum), gewicht: Math.round(kg * 10) / 10 }]]); melde("Gewicht eingetragen"); },
+  gewicht: async (f, d) => {
+    const w = {};
+    for (const [k, n, e, min, max] of MASSE) {
+      const roh = d[k === "gewicht" ? "kg" : k].trim(); if (!roh) continue;
+      const v = eingabe(roh); if (!massOk(k, v)) return zeigFehler(f, `${n}: Gib einen Wert zwischen ${min} und ${max} ${e} ein.`);
+      w[k] = Math.round(v * 10) / 10;
+    }
+    const t = { ...tagDaten(S.datum), gewicht: w.gewicht ?? null }, k = koerperSauber(w); delete t.koerper;
+    if (Object.keys(k).length) t.koerper = k;
+    zu(); await sichern([["tage", "put", t]]); melde("Körperwerte gespeichert");
+  },
   ziele: async (f, d) => {
-    const z = {}; for (const [k, max] of [["kcal", 8000], ["eiweiss", 500], ["kohlenhydrate", 1200], ["fett", 400], ["wasser_ml", 8000]]) { const v = zahl(d[k]); if (!(v > 0 && v <= max)) return zeigFehler(f, "Bitte prüfe die Werte. Ein Feld ist leer oder unplausibel."); z[k] = Math.round(v); }
+    const z = {}; for (const [k, max] of [["kcal", 8000], ["eiweiss", 500], ["kohlenhydrate", 1200], ["fett", 400], ["wasser_ml", 8000]]) { const v = eingabe(d[k]); if (!(v > 0 && v <= max)) return zeigFehler(f, "Bitte prüfe die Werte. Ein Feld ist leer oder unplausibel."); z[k] = Math.round(v); }
     if (z.kcal < KCAL_MIN) return zeigFehler(f, `Die App nimmt keine Ziele unter ${n0(KCAL_MIN)} kcal an. Sprich mit einer Ärztin oder einem Arzt, wenn du weniger essen sollst.`);
-    const g = zahl(d.gewicht_kg); z.gewicht_kg = g >= 20 && g <= 400 ? g : null;
+    const g = eingabe(d.gewicht_kg); z.gewicht_kg = g >= 20 && g <= 400 ? g : null;
     await sichern([["kv", "put", { k: "ziele", v: zieleSetzen(z) }]]); melde("Ziele gespeichert");
   },
 };
@@ -680,7 +708,7 @@ document.addEventListener("change", (e) => { if (e.target.dataset?.artikel) retu
 /* ---------- Start ---------- */
 function installHinweis() {
   tabs.hidden = true;
-  ansicht.innerHTML = `<header class="kopf schlicht"><h1>Kalorien auf den Home-Bildschirm legen</h1></header><div class="etikett" style="padding-bottom:1rem"><ol class="schritte"><li>Tippe in Safari auf Teilen. Je nach iOS-Version liegt es hinter den drei Punkten.</li><li>Wähle «Zum Home-Bildschirm».</li><li>Lass «Als Web-App öffnen» eingeschaltet und tippe auf «Hinzufügen».</li><li>Öffne die App ab jetzt über das neue Symbol.</li></ol></div><p class="leise" style="margin:1rem 0">Erst dann funktionieren Mitteilungen, und deine Daten bleiben dauerhaft gespeichert. Einträge aus Safari erscheinen nicht in der installierten App.</p><button class="knopf text" data-tun="trotzdem">Nur im Browser ausprobieren</button>`;
+  ansicht.innerHTML = `<header class="kopf schlicht"><h1>Kalorien auf den Home-Bildschirm legen</h1></header><div class="etikett" style="padding-bottom:1rem"><ol class="schritte"><li>Tippe in Safari auf Teilen. Je nach iOS-Version liegt es hinter den drei Punkten.</li><li>Wähle „Zum Home-Bildschirm“.</li><li>Lass „Als Web-App öffnen“ eingeschaltet und tippe auf „Hinzufügen“.</li><li>Öffne die App ab jetzt über das neue Symbol.</li></ol></div><p class="leise" style="margin:1rem 0">Erst dann funktionieren Mitteilungen, und deine Daten bleiben dauerhaft gespeichert. Einträge aus Safari erscheinen nicht in der installierten App.</p><button class="knopf text" data-tun="trotzdem">Nur im Browser ausprobieren</button>`;
 }
 function aufwachen() {
   const h = tag();

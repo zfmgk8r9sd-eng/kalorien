@@ -44,7 +44,7 @@ export function kalorienDiagramm({ tage, heute, eintraege, ziele, gewaehlt }) {
   return { svg: `<svg class="diagramm" viewBox="0 0 ${W} ${H}" role="group" aria-label="Kalorien pro Tag">${g}<g>${balken.replace(/<rect class="treffer"[^>]*\/>/g, "")}</g><path class="ziel" d="${zielPfad}"/>${(balken.match(/<rect class="treffer"[^>]*\/>/g) || []).join("")}</svg>`, daten };
 }
 
-export function gewichtDiagramm(punkte, ziel) {
+export function gewichtDiagramm(punkte, ziel, name = "Gewicht", einheit = "kg") {
   const W = 340, H = 150, U = 22, R = 36, T = 14;
   const werte = punkte.map((p) => p.kg).concat(ziel ? [ziel] : []);
   let lo = Math.floor(Math.min(...werte) - 0.5), hi = Math.ceil(Math.max(...werte) + 0.5);
@@ -60,5 +60,5 @@ export function gewichtDiagramm(punkte, ziel) {
   g += `<circle class="punkt" cx="${x(l.datum)}" cy="${y(l.kg)}" r="5"/>`;
   g += `<text class="achse" x="0" y="${H - 5}">${datumText(punkte[0].datum, { day: "numeric", month: "numeric" })}</text>`;
   if (t1 !== t0) g += `<text class="achse" x="${W - R}" y="${H - 5}" text-anchor="end">${datumText(l.datum, { day: "numeric", month: "numeric" })}</text>`;
-  return `<svg class="diagramm" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gewichtsverlauf, zuletzt ${n1(l.kg)} Kilogramm">${g}</svg>`;
+  return `<svg class="diagramm" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(name)}, zuletzt ${n1(l.kg)} ${einheit}">${g}</svg>`;
 }

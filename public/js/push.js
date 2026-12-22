@@ -13,7 +13,7 @@ async function geraet() {
 const api = async (pfad, methode, daten) => ruf(pfad, methode, daten, { "X-Geraet": await geraet() });
 export async function vorbereiten() { if (pushMoeglich() && !schluessel) schluessel = (await api("/api/push/schluessel")).schluessel; }
 const bytes = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
-const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Zurich";
+const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Berlin";
 
 async function anmelden(zeit) {
   await vorbereiten();

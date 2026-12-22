@@ -5,6 +5,7 @@ import { ampelErreichen, ampelKcal, ampelLebensmittel } from "../public/js/ampel
 import { mengeText, rezeptEintrag, rezeptFuerClaude, schrittTeile, uhrText } from "../public/js/rezept.js";
 import { kalender } from "../public/js/ics.js";
 import { gruppen, kategorien, listeHtml, listeText, mergen } from "../public/js/liste.js";
+import { eingabe, zahl } from "../public/js/util.js";
 import { naechsterTermin } from "../src/zeit.js";
 
 const H = "2026-12-22";
@@ -53,7 +54,7 @@ test("Zusammenfassung über und unter Ziel", () => {
   assert.match(zusammenfassung([], null, z).titel, /nichts eingetragen/);
 });
 test("Push-Uhrzeit stimmt im Winter, im Sommer und bei der Zeitumstellung", () => {
-  const f = (iso, t = "20:30") => new Date(naechsterTermin(Date.parse(iso), t, "Europe/Zurich")).toISOString();
+  const f = (iso, t = "20:30") => new Date(naechsterTermin(Date.parse(iso), t, "Europe/Berlin")).toISOString();
   assert.equal(f("2026-12-22T18:36:00Z"), "2026-12-22T19:30:00.000Z");
   assert.equal(f("2026-12-22T19:30:00Z"), "2026-12-23T19:30:00.000Z");
   assert.equal(f("2027-07-01T10:00:00Z"), "2027-07-01T18:30:00.000Z");
@@ -62,10 +63,10 @@ test("Push-Uhrzeit stimmt im Winter, im Sommer und bei der Zeitumstellung", () =
 });
 
 test("Rezept: Mengen, Platzhalter, Umrechnung und Rückweg zu Claude", () => {
-  assert.equal(mengeText(300 * 1.5, "g"), "450 g"); assert.equal(mengeText(1600, "ml"), "1.6 l"); assert.equal(mengeText(0.5, "TL"), "½ TL");
+  assert.equal(mengeText(300 * 1.5, "g"), "450 g"); assert.equal(mengeText(1600, "ml"), "1,6 l"); assert.equal(mengeText(0.5, "TL"), "½ TL");
   assert.equal(mengeText(1.5, ""), "1½"); assert.equal(mengeText(2.98, ""), "3"); assert.equal(mengeText(0.05, "TL"), "¼ TL"); assert.equal(mengeText(null, ""), "");
   const r = importPruefen(PROJEKTANWEISUNG, new Set(["id-eines-eintrags"]), H).plan.rezepte[0];
-  assert.equal(schrittTeile(r, r.schritte[0], 2).map((t) => t.zutat || t.text).join(""), "2 EL Olivenöl erhitzen. 600 g Rüebli, in Scheiben darin unter Rühren andünsten.");
+  assert.equal(schrittTeile(r, r.schritte[0], 2).map((t) => t.zutat || t.text).join(""), "2 EL Olivenöl erhitzen. 600 g Möhren, in Scheiben darin unter Rühren andünsten.");
   const z = importPruefen(rezeptFuerClaude(r), new Set(), H); assert.deepEqual(z.fehler, []); assert.deepEqual({ ...z.plan.rezepte[0], id: 0 }, { ...r, id: 0 });
   assert.equal(rezeptEintrag(r, 1.5).kcal, 615); assert.equal(rezeptEintrag(r, 1.5).menge, "1½ Portionen"); assert.equal(uhrText(3725000), "1:02:05"); assert.equal(uhrText(65000), "1:05");
 });
@@ -113,7 +114,22 @@ test("Einkaufsliste: nach Laden, dann nach Kategorie, Kategorie wird erraten", (
   const a = (id, name, laden, kategorie) => ({ id, name, laden, kategorie, t: 1 });
   const l = mergen([a("aaaa", "Milch", "Rewe"), a("bbbb", "Äpfel", "Rewe"), a("cccc", "Kokosmilch", "Rewe"), a("dddd", "Klopapier", ""), a("eeee", "Brot", "Aldi"), a("ffff", "Bananen", "Rewe", "früchte und gemüse"), a("gggg", "Hundefutter", "Rewe", "Tierbedarf"), a("hhhh", "Wassermelone", "Rewe"), a("iiii", "Dingsbums", "Aldi"), a("jjjj", "Eier", "Aldi"), a("kkkk", "Reis", "Aldi")], []);
   const g = gruppen(l); assert.deepEqual(g.map((x) => x[0]), ["Aldi", "Rewe", "Egal wo"]);
-  assert.deepEqual(kategorien(g[1][1]).map(([k, x]) => [k, x.map((y) => y.name).join()]), [["Früchte und Gemüse", "Äpfel,Bananen,Wassermelone"], ["Milchprodukte und Eier", "Milch"], ["Vorrat", "Kokosmilch"], ["Tierbedarf", "Hundefutter"]]);
+  assert.deepEqual(kategorien(g[1][1]).map(([k, x]) => [k, x.map((y) => y.name).join()]), [["Obst und Gemüse", "Äpfel,Bananen,Wassermelone"], ["Milchprodukte und Eier", "Milch"], ["Vorrat", "Kokosmilch"], ["Tierbedarf", "Hundefutter"]]);
   assert.deepEqual(kategorien(g[0][1]).map((x) => x[0]), ["Brot und Backwaren", "Milchprodukte und Eier", "Vorrat", "Sonstiges"]); assert.equal(g[2][1][0].kategorie, "Haushalt");
-  assert.match(listeText(l), /REWE\nFrüchte und Gemüse:\n- Äpfel/);
+  assert.match(listeText(l), /REWE\nObst und Gemüse:\n- Äpfel/);
+});
+
+test("Deutsche Eingaben und Feldnamen mit ß oder Umlaut", () => {
+  assert.deepEqual(["1.240", "78,4", "78.4", "1.240,5", "0,5", "2100", "0.125"].map(eingabe), [1240, 78.4, 78.4, 1240.5, 0.5, 2100, 0.125]); assert.equal(zahl("1.234"), 1.234);
+  assert.equal(importPruefen('{"einträge":[{"name":"Apfel","kcal":95,"eiweiß":3}]}', new Set(), H).plan.eintraege[0].eiweiss, 3);
+  assert.equal(mergen([{ id: "aaaa", name: "X", kategorie: "Früchte und Gemüse" }], [])[0].kategorie, "Obst und Gemüse");
+});
+
+test("Körperwerte: Import, Export, Sicherung, Unplausibles", () => {
+  const p = importPruefen(PROJEKTANWEISUNG, new Set(["id-eines-eintrags"]), "2026-01-31").plan; assert.deepEqual(p.koerper, [{ datum: "2026-01-31", werte: { kfa: 21.5, taille: 86, oberarm_rechts: 34.5 } }]);
+  const r = importPruefen('{"koerper":[{"kfa":"18,5","gewicht_kg":80,"umfang":{"taille":840,"nase":5,"Hüfte":98}}]}', new Set(), H);
+  assert.deepEqual(r.plan.koerper[0].werte, { kfa: 18.5, huefte: 98 }); assert.equal(r.plan.gewicht[0].kg, 80); assert.equal(r.fehler.length, 2);
+  const tage = [{ datum: H, wasser: 0, gewicht: 80, koerper: { kfa: 18.5, taille: 84 } }];
+  const x = jsonFinden(exportFuerClaude({ tage: 30, heute: H, eintraege: [], tagesdaten: tage, ziele: [], notiz: null })).tage[0]; assert.equal(x.kfa, 18.5); assert.deepEqual(x.umfang_cm, { taille: 84 });
+  assert.deepEqual(sicherungPruefen({ app: "kalorien-sicherung", eintraege: [], kv: [], tage: [{ ...tage[0], koerper: { ...tage[0].koerper, "<b>": 1 } }] }).tage, tage);
 });

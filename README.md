@@ -1,12 +1,12 @@
 # Kalorien
 
-Privates Ernährungstagebuch als Web-App fürs iPhone: Barcode-Scan, offline nutzbar, Datenaustausch mit einem Claude-Projekt per JSON, Zusammenfassung am Abend als Mitteilung. Dazu Rezepte mit Kochmodus, Essensplan mit Kalender-Abo, gemeinsame Einkaufsliste und ein Ampelsystem.
+Privates Ernährungstagebuch als Web-App fürs iPhone: Barcode-Scan, offline nutzbar, Datenaustausch mit einem Claude-Projekt per JSON, Zusammenfassung am Abend als Mitteilung, Gewicht, Körperfett und Umfänge. Dazu Rezepte mit Kochmodus, Essensplan mit Kalender-Abo, gemeinsame Einkaufsliste und ein Ampelsystem.
 
 ## Einrichten (nur mit dem iPhone möglich)
 
 1. Kostenloses Konto auf [dash.cloudflare.com](https://dash.cloudflare.com) anlegen.
 2. **Workers & Pages** > **Create application** > bei **Import a repository** auf **Get started**. GitHub verbinden und dieses Repository wählen.
-3. Der Projektname muss `kalorien` heissen. Der Deploy-Befehl bleibt `npx wrangler deploy`. **Save and Deploy**.
+3. Der Projektname muss `kalorien` heißen. Der Deploy-Befehl bleibt `npx wrangler deploy`. **Save and Deploy**.
 4. Die Adresse `https://kalorien.<dein-name>.workers.dev` in Safari öffnen, Teilen > **Zum Home-Bildschirm**.
 5. Auf der Seite **Heute** auf **Server mit Code schützen** tippen und sofort einen eigenen Code festlegen.
 6. In der App oben rechts auf der Seite **Heute** die Einstellungen öffnen, die Zusammenfassung am Abend einschalten und eine Testmitteilung senden.

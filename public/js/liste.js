@@ -1,21 +1,21 @@
 // Einkaufsliste: gemeinsame Logik für App, geteilte Seite und Server.
-const KAT = ["Früchte und Gemüse", "Brot und Backwaren", "Fleisch und Fisch", "Milchprodukte und Eier", "Vorrat", "Tiefkühl", "Getränke", "Haushalt", "Sonstiges"];
+const KAT = ["Obst und Gemüse", "Brot und Backwaren", "Fleisch und Fisch", "Milchprodukte und Eier", "Vorrat", "Tiefkühl", "Getränke", "Haushalt", "Sonstiges"];
 // Ohne Angabe wird die Kategorie aus dem Namen erraten. Die Reihenfolge zählt: Kokosmilch ist Vorrat, nicht Milch.
 const RATEN = [
-  ["Tiefkühl", /tiefkühl|tk-|glace|glacé|speiseeis|fischstäbli|fischstäbchen|pommes/],
-  ["Haushalt", /papier|waschmittel|spülmittel|abwasch|putz|reiniger|müll|abfall|kehricht|shampoo|seife|duschgel|zahn|windel|folie|serviette|schwamm|batterie|kerze|deo\b|taschentüch|tampon|binden/],
-  ["Vorrat", /kokosmilch|erdnussbutter|sauce|soße|pesto|dose|passata|pelati|konfitüre|marmelade|honig|gewürz|pfeffer\b|salz|zucker|mehl|backpulver|hefe|vanille|öl\b|essig|senf|ketchup|mayo|bouillon|brühe|nudel|teigwaren|pasta|spaghetti|penne|reis\b|couscous|bulgur|quinoa|polenta|linsen|kichererbsen|kidney|haferflocken|müesli|müsli|cornflakes|nüsse|nuss|mandel|samen|kerne|rosinen|dattel|schokolade|chips|riegel|guetzli|kekse|kaffee|tee\b|tortilla|thunfisch|tahin|sojasauce/],
+  ["Tiefkühl", /tiefkühl|tk-|glace|glacé|speiseeis|\beis\b|fischstäbli|fischstäbchen|pommes/],
+  ["Haushalt", /papier|küchenrolle|waschmittel|spülmittel|abwasch|putz|reiniger|müll|abfall|kehricht|shampoo|seife|duschgel|zahn|windel|folie|serviette|schwamm|batterie|kerze|deo\b|taschentüch|tampon|binden/],
+  ["Vorrat", /kokosmilch|erdnussbutter|sauce|soße|pesto|dose|passata|pelati|konfitüre|marmelade|honig|gewürz|pfeffer\b|salz|zucker|mehl|backpulver|hefe|vanille|öl\b|essig|senf|ketchup|mayo|bouillon|brühe|nudel|teigwaren|pasta|spaghetti|penne|reis\b|couscous|bulgur|quinoa|polenta|linsen|kichererbsen|kidney|haferflocken|müesli|müsli|keks|cornflakes|nüsse|nuss|mandel|samen|kerne|rosinen|dattel|schokolade|chips|riegel|guetzli|kekse|kaffee|tee\b|tortilla|thunfisch|tahin|sojasauce/],
   ["Getränke", /wasser(?!melone)|saft|cola|limo|schorle|eistee|sirup|bier|wein\b|prosecco|rivella|energy|drink|hafermilch|sojamilch|mandelmilch/],
-  ["Fleisch und Fisch", /poulet|huhn|hähnchen|pute|trute|rind|schwein|kalb|lamm|hack|fleisch|steak|schnitzel|plätzli|wurst|würst|cervelat|salami|schinken|speck|aufschnitt|lachs|forelle|dorsch|fisch|crevetten|garnelen|tofu|tempeh|quorn/],
+  ["Fleisch und Fisch", /poulet|leberkäse|mett\b|frikadelle|mortadella|geflügel|huhn|hähnchen|pute|trute|rind|schwein|kalb|lamm|hack|fleisch|steak|schnitzel|plätzli|wurst|würst|cervelat|salami|schinken|speck|aufschnitt|lachs|forelle|dorsch|fisch|crevetten|garnelen|tofu|tempeh|quorn/],
   ["Milchprodukte und Eier", /milch|joghurt|quark|skyr|käse|mozzarella|feta|parmesan|gruyère|emmentaler|raclette|fondue|butter|rahm|sahne|schmand|crème|mascarpone|ricotta|\beier\b|^ei\b/],
   ["Brot und Backwaren", /brot|brötchen|gipfel|zopf|toast|bürli|semmel|croissant|wrap|pita|baguette|blätterteig|kuchenteig|pizzateig/],
-  ["Früchte und Gemüse", /apfel|äpfel|birne|banane|orange|mandarine|zitrone|limette|traube|beere|kiwi|mango|ananas|melone|pfirsich|aprikose|zwetschge|pflaume|avocado|rüebli|karotte|möhre|tomate|gurke|peperoni|paprika|broccoli|brokkoli|blumenkohl|kohl|kabis|zucchetti|zucchini|aubergine|spinat|salat|rucola|champignon|pilze|zwiebel|knoblauch|lauch|sellerie|fenchel|kürbis|kartoffel|randen|rote bete|radiesch|spargel|bohnen|erbsen|mais|ingwer|kräuter|petersilie|basilikum|schnittlauch|koriander|dill|thymian|rosmarin|minze|obst|früchte|gemüse/],
+  ["Obst und Gemüse", /apfel|äpfel|birne|banane|orange|mandarine|zitrone|limette|traube|beere|kiwi|mango|ananas|melone|pfirsich|aprikose|zwetschge|pflaume|avocado|rüebli|karotte|möhre|tomate|gurke|peperoni|paprika|broccoli|brokkoli|blumenkohl|kohl|kabis|zucchetti|zucchini|aubergine|spinat|salat|rucola|champignon|pilze|zwiebel|knoblauch|lauch|sellerie|fenchel|kürbis|kartoffel|randen|rote bete|radiesch|spargel|bohnen|erbsen|mais|ingwer|kräuter|petersilie|basilikum|schnittlauch|koriander|dill|thymian|rosmarin|minze|obst|früchte|gemüse/],
 ];
-const kategorieVon = (k, name) => KAT.find((x) => x.toLowerCase() === k.toLowerCase()) || k || RATEN.find(([, r]) => r.test(name.toLowerCase()))?.[0] || "Sonstiges";
+const kategorieVon = (k0, name, k = k0.toLowerCase() === "früchte und gemüse" ? "Obst und Gemüse" : k0) => KAT.find((x) => x.toLowerCase() === k.toLowerCase()) || k || RATEN.find(([, r]) => r.test(name.toLowerCase()))?.[0] || "Sonstiges";
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const kurz = (s, n) => String(s ?? "").trim().slice(0, n);
 const datum = (s) => (/^\d{4}-\d{2}-\d{2}$/.test(s || "") ? s : "");
-export const euro = (x) => `${Number(x).toFixed(2)} €`;
+export const euro = (x) => `${Number(x).toFixed(2).replace(".", ",")} €`;
 export const kurzDatum = (s) => { const [, m, d] = s.split("-").map(Number); return `${d}.${m}.`; };
 
 export function artikel(x, jetzt = Date.now()) {
