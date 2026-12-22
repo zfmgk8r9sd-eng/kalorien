@@ -1,5 +1,8 @@
 // Reine Logik ohne Browser-Abhängigkeiten, damit sie testbar bleibt.
-import { MAHLZEITEN, n0, n1, neueId, plusTage, tag, zahl } from "./util.js";
+import { EMOJI, tagesAmpel } from "./ampel.js";
+import { artikel } from "./liste.js";
+import { mengeText, rezeptPruefen } from "./rezept.js";
+import { n0, n1, neueId, plusTage, tag, zahl } from "./util.js";
 
 export const KCAL_MIN = 1200;
 export const STANDARD_ZIELE = { kcal: 2000, eiweiss: 100, kohlenhydrate: 230, fett: 70, wasser_ml: 2000, gewicht_kg: null };
@@ -89,7 +92,7 @@ export function importPruefen(text, vorhandeneIds = new Set(), heute = tag()) {
   let o = jsonFinden(text || "");
   if (!o) return { ok: false, fehler: ["Im Text ist kein gültiges JSON. Kopiere in Claude den ganzen Code-Block."], hinweise };
   if (Array.isArray(o)) o = { eintraege: o };
-  const plan = { eintraege: [], wasser: [], gewicht: [], ziele: null, lebensmittel: [], loeschen: [], notiz: "" };
+  const plan = { eintraege: [], wasser: [], gewicht: [], ziele: null, lebensmittel: [], rezepte: [], essensplan: [], einkauf: [], einkaufErsetzen: false, loeschen: [], notiz: "" };
   const datum = (x, wo) => {
     if (x == null || x === "" || x === "heute") return heute;
     if (datumOk(x)) return x;
@@ -132,11 +135,31 @@ export function importPruefen(text, vorhandeneIds = new Set(), heute = tag()) {
     if (!name || kcal == null) { fehler.push(`Lebensmittel ${name || ""}: Name oder kcal_100 fehlt.`); continue; }
     plan.lebensmittel.push({ code: "eigen-" + neueId(), name, marke: "", kcal: Math.round(kcal), eiweiss: wert(l.eiweiss_100, 100) ?? 0, kohlenhydrate: wert(l.kohlenhydrate_100, 100) ?? 0, fett: wert(l.fett_100, 100) ?? 0, portion: wert(l.portion_g, 3000) || null, packung: null, einheit: "g", quelle: "claude" });
   }
+  for (const r of liste(o.rezepte ?? o.rezept)) { const x = rezeptPruefen(r, fehler, hinweise); if (x) plan.rezepte.push(x); }
+  for (const p of liste(o.essensplan)) {
+    const name = String(p?.name || p?.rezept || "").trim().slice(0, 120), wo = `Essensplan ${name}`;
+    if (!name) { fehler.push("Essensplan: Bei einer Mahlzeit fehlt der Name."); continue; }
+    if (!p.datum) { fehler.push(`${wo}: Das Datum fehlt.`); continue; }
+    const d = datum(p.datum, wo); if (!d) continue;
+    const mz = MZ[String(p.mahlzeit || "").toLowerCase().trim()] || "abend", po = zahl(p.portionen), kcal = wert(p.kcal, 5000);
+    if (d < heute) hinweise.push(`${wo}: Der ${d} ist schon vorbei.`);
+    plan.essensplan.push({ id: neueId(), datum: d, mahlzeit: mz, zeit: /^([01]\d|2[0-3]):[0-5]\d$/.test(p.zeit || "") ? p.zeit : null, name, rezept: String(p.rezept || "").trim().slice(0, 120), portionen: po >= 0 && po <= 50 ? po : 1, naehr: kcal == null ? null : { kcal: Math.round(kcal), eiweiss: wert(p.eiweiss, 500) ?? 0, kohlenhydrate: wert(p.kohlenhydrate, 800) ?? 0, fett: wert(p.fett, 500) ?? 0 }, notiz: String(p.notiz || "").trim().slice(0, 300) });
+  }
+  const ek = Array.isArray(o.einkaufsliste) ? { artikel: o.einkaufsliste } : o.einkaufsliste || {};
+  plan.einkaufErsetzen = ek.ersetzen === true;
+  for (const x of liste(ek.artikel)) {
+    const roh = typeof x === "string" ? { name: x } : x || {};
+    const a = artikel({ ...roh, preis: zahl(roh.preis), bis: roh.aktion_bis, id: neueId(), t: Date.now() });
+    if (!a) { fehler.push("Einkaufsliste: Bei einem Artikel fehlt der Name."); continue; }
+    if (a.bis && a.bis < heute) hinweise.push(`${a.name}: Die Aktion ist am ${a.bis} abgelaufen.`);
+    if (a.aktion && !a.quelle) hinweise.push(`${a.name}: Zur Aktion fehlt eine Quelle.`);
+    plan.einkauf.push(a);
+  }
   for (const id of liste(o.loeschen)) {
     if (vorhandeneIds.has(String(id))) plan.loeschen.push(String(id)); else fehler.push(`Löschen: Eintrag «${String(id).slice(0, 20)}» gibt es nicht.`);
   }
   if (typeof o.coach_notiz === "string") plan.notiz = o.coach_notiz.trim().slice(0, 1500);
-  const leer = !plan.eintraege.length && !plan.wasser.length && !plan.gewicht.length && !plan.ziele && !plan.lebensmittel.length && !plan.loeschen.length && !plan.notiz;
+  const leer = !plan.eintraege.length && !plan.wasser.length && !plan.gewicht.length && !plan.ziele && !plan.lebensmittel.length && !plan.rezepte.length && !plan.essensplan.length && !plan.einkauf.length && !plan.loeschen.length && !plan.notiz;
   if (leer && !fehler.length) fehler.push("Das JSON enthält nichts, was die App kennt. Prüfe, ob die Projektanweisung in Claude hinterlegt ist.");
   return { ok: !leer, plan, fehler, hinweise };
 }
@@ -148,7 +171,7 @@ export function fingerabdruck(plan) {
 }
 
 /* ---------- Export für Claude ---------- */
-export function exportFuerClaude({ tage, heute, eintraege, tagesdaten, ziele, notiz }) {
+export function exportFuerClaude({ tage, heute, eintraege, tagesdaten, ziele, notiz, rezepte = [], essensplan = [], liste: ein = [], laeden = null }) {
   const von = plusTage(heute, -(tage - 1));
   const z = zieleAm(ziele, heute);
   const out = { app: "kalorien", version: 1, heute, ziele: { kcal: z.kcal, eiweiss: z.eiweiss, kohlenhydrate: z.kohlenhydrate, fett: z.fett, wasser_ml: z.wasser_ml, ...(z.gewicht_kg ? { gewicht_kg: z.gewicht_kg } : {}) }, tage: [] };
@@ -163,8 +186,35 @@ export function exportFuerClaude({ tage, heute, eintraege, tagesdaten, ziele, no
   }
   const s = summe(eintraege.filter((e) => e.datum === heute));
   out.heute_uebrig = { kcal: Math.round(z.kcal - s.kcal), eiweiss: Math.round(z.eiweiss - s.eiweiss), kohlenhydrate: Math.round(z.kohlenhydrate - s.kohlenhydrate), fett: Math.round(z.fett - s.fett) };
+  if (rezepte.length) out.gespeicherte_rezepte = rezepte.map((r) => (r.naehr ? `${r.name} (${r.naehr.kcal} kcal pro Portion)` : r.name));
+  const kommend = essensplan.filter((p) => p.datum >= heute && !p.gegessen);
+  if (kommend.length) out.essensplan = kommend.map((p) => ({ datum: p.datum, mahlzeit: p.mahlzeit, name: p.name, portionen: p.portionen }));
+  if (laeden?.laeden?.length || ein.length) out.einkauf = { lieblingslaeden: laeden?.laeden, plz: laeden?.plz || undefined, offene_artikel: ein.filter((x) => !x.ok && !x.weg).map((x) => [x.menge, x.name].filter(Boolean).join(" ")) };
   if (notiz?.text) out.letzte_coach_notiz = notiz.text;
   return `Mein Stand aus der Kalorien-App:\n\n\`\`\`json\n${JSON.stringify(out, null, 1)}\n\`\`\``;
+}
+
+/* ---------- Essensplan und Einkauf ---------- */
+export const rezeptZu = (p, rezepte) => rezepte.find((r) => r.name.toLowerCase() === (p.rezept || p.name).toLowerCase()) || null;
+export const planNaehr = (p, rezepte) => p.naehr || rezeptZu(p, rezepte)?.naehr || null;
+export function zutatenAusPlan(plan, rezepte, von, bis) {
+  const m = new Map(); let mit = 0;
+  for (const p of plan) {
+    if (p.datum < von || p.datum > bis || p.gegessen || !p.portionen) continue;
+    const r = rezeptZu(p, rezepte); if (!r) continue;
+    mit++;
+    for (const z of r.zutaten) {
+      const k = `${z.name.toLowerCase()}|${z.einheit.toLowerCase()}`, x = m.get(k) || { name: z.name, einheit: z.einheit, menge: null };
+      if (z.menge != null) x.menge = (x.menge || 0) + (z.menge * p.portionen) / r.portionen;
+      m.set(k, x);
+    }
+  }
+  return { mahlzeiten: mit, zutaten: [...m.values()].map((x) => ({ name: x.name, menge: mengeText(x.menge, x.einheit) })) };
+}
+export function einkaufAnfrage({ heute, plan, rezepte, liste: ein, laeden }) {
+  const bis = plusTage(heute, 6), kommend = plan.filter((p) => p.datum >= heute && p.datum <= bis && !p.gegessen && p.portionen);
+  const o = { heute, lieblingslaeden: laeden?.laeden || [], plz: laeden?.plz || undefined, essensplan: kommend.map((p) => ({ datum: p.datum, name: p.name, portionen: p.portionen, rezept_gespeichert: !!rezeptZu(p, rezepte) })), zutaten_aus_rezepten: zutatenAusPlan(plan, rezepte, heute, bis).zutaten.map((z) => [z.menge, z.name].filter(Boolean).join(" ")), schon_auf_der_liste: ein.filter((x) => !x.ok && !x.weg).map((x) => [x.menge, x.name].filter(Boolean).join(" ")) };
+  return `Erstelle meine Einkaufsliste für die nächsten 7 Tage. Suche im Web nach den Aktionen dieser Woche in meinen Lieblingsläden und verteile die Artikel sinnvoll. Gib das Ergebnis als "einkaufsliste" mit "ersetzen": true aus und übernimm auch, was schon auf der Liste steht.\n\n\`\`\`json\n${JSON.stringify(o, null, 1)}\n\`\`\``;
 }
 
 /* ---------- Abend-Zusammenfassung ---------- */
@@ -172,17 +222,20 @@ export function zusammenfassung(eintraege, tagesdaten, z) {
   const s = summe(eintraege), w = tagesdaten?.wasser || 0;
   if (!eintraege.length) return { titel: "Heute noch nichts eingetragen", text: w ? `Wasser: ${n1(w / 1000)} von ${n1(z.wasser_ml / 1000)} l. Magst du dein Essen noch nachtragen?` : "Magst du dein Essen von heute noch nachtragen?" };
   const rest = Math.round(z.kcal - s.kcal);
-  const titel = `${n0(s.kcal)} von ${n0(z.kcal)} kcal`;
+  const am = tagesAmpel(s, w, z, true), e = (k) => EMOJI[am[k].stufe];
+  const titel = `${e("kcal")} ${n0(s.kcal)} von ${n0(z.kcal)} kcal`;
   const zeilen = [
     rest >= 0 ? `Noch ${n0(rest)} kcal übrig.` : `${n0(-rest)} kcal über dem Ziel.`,
-    `Eiweiss ${n0(s.eiweiss)}/${n0(z.eiweiss)} g, Kohlenhydrate ${n0(s.kohlenhydrate)}/${n0(z.kohlenhydrate)} g, Fett ${n0(s.fett)}/${n0(z.fett)} g`,
-    `Wasser ${n1(w / 1000)}/${n1(z.wasser_ml / 1000)} l`,
+    `${e("eiweiss")} Eiweiss ${n0(s.eiweiss)}/${n0(z.eiweiss)} g`,
+    `${e("kohlenhydrate")} Kohlenhydrate ${n0(s.kohlenhydrate)}/${n0(z.kohlenhydrate)} g, ${e("fett")} Fett ${n0(s.fett)}/${n0(z.fett)} g`,
+    `${e("wasser")} Wasser ${n1(w / 1000)}/${n1(z.wasser_ml / 1000)} l`,
   ];
   if (s.offen) zeilen.push(`${s.offen} ${s.offen === 1 ? "Scan wartet" : "Scans warten"} noch auf Nährwerte.`);
   return { titel, text: zeilen.join("\n") };
 }
 
 /* ---------- Projektanweisung für Claude ---------- */
+export const ANWEISUNG_VERSION = 2;
 export const PROJEKTANWEISUNG = `Du bist mein persönlicher Ernährungscoach. Ich führe mein Tagebuch in einer eigenen Kalorien-App auf dem iPhone. Du kannst die App nicht direkt lesen oder beschreiben: Ich kopiere dir meinen Stand als JSON, und du antwortest mit JSON, das ich in der App einfüge.
 
 SO ARBEITEST DU
@@ -190,6 +243,20 @@ SO ARBEITEST DU
 - Beschreibe oder fotografiere ich Essen, schätze Menge und Nährwerte. Nenne deine wichtigste Annahme in einem Satz und gib danach sofort das JSON aus. Frage nur nach, wenn die Antwort das Ergebnis stark verändern würde.
 - Schicke ich dir meinen Stand, werte ihn aus: Was läuft gut, was ist der eine nächste Schritt? Schlage passende Mahlzeiten für den Rest des Tages vor.
 - Beurteile Trends über 7 Tage oder mehr, nicht einzelne Tage. Kein schlechtes Gewissen, keine Strafen, kein Ausgleichen durch Weglassen von Mahlzeiten.
+
+REZEPTE
+- Entwickeln wir zusammen ein Rezept oder bitte ich dich, eines zu speichern, gib es unter "rezepte" aus. Die App rechnet Portionen um und führt mich im Kochmodus durch die Schritte.
+- Schreib für den Kochmodus: pro Schritt eine Tätigkeit, kurze Sätze, in der richtigen Reihenfolge. Setze timer_min überall, wo ich warten muss (kochen, backen, ziehen lassen).
+- Nenne Mengen im Text nur als Platzhalter wie {z1}. Die App setzt Menge und Name der Zutat ein, passend zur Portionenzahl.
+- Ein Rezept ist noch keine Mahlzeit. Trage es nicht zusätzlich unter "eintraege" ein, ausser ich habe es gegessen.
+- Schlage auch meine gespeicherten Rezepte vor. Du findest sie in meinem Stand.
+
+ESSENSPLAN UND EINKAUF
+- Einen Essensplan gibst du unter "essensplan" aus, passend zu meinen Zielen, Vorlieben und Allergien. Frage beim ersten Mal, für wie viele Personen ich koche und an welchen Tagen ich wenig Zeit habe. Plane Reste ein.
+- Gib zu geplanten Gerichten, die ich kochen soll, in derselben Antwort auch das Rezept unter "rezepte" aus, falls es noch nicht gespeichert ist.
+- Für die Einkaufsliste rechnest du die Zutaten zusammen, rundest auf übliche Packungsgrössen und ordnest sie meinen Lieblingsläden zu. Höchstens zwei Läden, ausser ich wünsche es anders.
+- Aktionen: Suche im Web nach den Angeboten der laufenden Woche in diesen Läden. Trage aktion, aktion_bis und quelle nur ein, wenn du das Angebot auf einer aktuellen Seite gefunden hast und es heute noch gilt. Erfinde nie Preise oder Aktionen. Findest du nichts Verlässliches, lass die Felder weg und sag es mir.
+- Passe den Plan gern an gute Aktionen an, aber frag mich vorher.
 
 ZIELE SETZEN
 - Kennst du mich noch nicht, frage zuerst nach Alter, Geschlecht, Grösse, Gewicht, Alltag und Sport, Ziel, Allergien, Vorlieben sowie nach Erkrankungen, Medikamenten oder einer Schwangerschaft.
@@ -210,6 +277,34 @@ Gib immer genau einen Code-Block mit gültigem JSON aus, ohne Kommentare. Lasse 
   "gewicht": [ { "datum": "2026-01-31", "kg": 78.4 } ],
   "ziele": { "kcal": 2100, "eiweiss": 130, "kohlenhydrate": 230, "fett": 70, "wasser_ml": 2300, "gewicht_kg": 76 },
   "lebensmittel": [ { "name": "Mein Porridge", "kcal_100": 115, "eiweiss_100": 5, "kohlenhydrate_100": 17, "fett_100": 3, "portion_g": 350 } ],
+  "rezepte": [
+    {
+      "name": "Rüebli-Linsen-Suppe", "beschreibung": "Sättigend und in einer halben Stunde fertig.", "portionen": 2, "zeit_min": 30,
+      "pro_portion": { "kcal": 410, "eiweiss": 21, "kohlenhydrate": 52, "fett": 11 },
+      "zutaten": [
+        { "id": "z1", "menge": 1, "einheit": "EL", "name": "Olivenöl" },
+        { "id": "z2", "menge": 300, "einheit": "g", "name": "Rüebli, in Scheiben" },
+        { "id": "z3", "menge": 150, "einheit": "g", "name": "rote Linsen" },
+        { "id": "z4", "menge": 800, "einheit": "ml", "name": "Bouillon" }
+      ],
+      "schritte": [
+        { "titel": "Andünsten", "text": "{z1} erhitzen. {z2} darin unter Rühren andünsten.", "timer_min": 4 },
+        { "titel": "Köcheln", "text": "{z3} und {z4} dazugeben, aufkochen und zugedeckt köcheln lassen.", "timer_min": 15 },
+        { "titel": "Pürieren", "text": "Suppe pürieren und abschmecken." }
+      ],
+      "tipps": "Hält sich im Kühlschrank drei Tage."
+    }
+  ],
+  "essensplan": [
+    { "datum": "2026-02-02", "mahlzeit": "abend", "zeit": "18:30", "name": "Rüebli-Linsen-Suppe", "rezept": "Rüebli-Linsen-Suppe", "portionen": 2, "kcal": 410, "eiweiss": 21, "kohlenhydrate": 52, "fett": 11, "notiz": "Eine Portion bleibt für morgen." }
+  ],
+  "einkaufsliste": {
+    "ersetzen": false,
+    "artikel": [
+      { "name": "Rüebli", "menge": "1 kg", "kategorie": "Früchte und Gemüse", "laden": "Migros", "preis": 1.95, "aktion": "30 % günstiger", "aktion_bis": "2026-02-09", "quelle": "https://www.example.com/aktion" },
+      { "name": "Rote Linsen", "menge": "500 g", "kategorie": "Vorrat", "laden": "Coop" }
+    ]
+  },
   "loeschen": [ "id-eines-eintrags" ],
   "coach_notiz": "Kurzer Tipp, der in der App angezeigt wird."
 }
@@ -219,6 +314,9 @@ REGELN ZUM JSON
 - mahlzeit ist "fruehstueck", "mittag", "abend" oder "snack". Alle Werte gelten für die gegessene Menge, Nährwerte in Gramm.
 - datum im Format JJJJ-MM-TT. Heute steht im Feld "heute" meines letzten Stands. Bist du unsicher, lass datum weg, dann nimmt die App den heutigen Tag.
 - wasser wird zum Tag dazugezählt. ziele ersetzt nur die genannten Werte.
-- lebensmittel legt etwas dauerhaft in der App an, zum Beispiel ein Rezept, mit Werten pro 100 g.
+- lebensmittel legt ein Produkt dauerhaft in der App an, mit Werten pro 100 g.
+- rezepte: zutaten gelten für die genannten portionen, pro_portion ist Pflicht. Gleicher Name ersetzt das gespeicherte Rezept.
+- essensplan: kcal und Nährwerte gelten für meine Portion, portionen ist die frisch gekochte Menge für alle. Bei Resten ist portionen 0. "rezept" ist der genaue Name eines gespeicherten oder mitgelieferten Rezepts, sonst weglassen. Gleicher Tag und gleiche Mahlzeit ersetzt den bisherigen Plan. Geplantes gehört nicht unter "eintraege".
+- einkaufsliste: ersetzen true leert zuerst die offene Liste, false ergänzt sie. preis in CHF für die ganze Menge. kategorie ist eine von: Früchte und Gemüse, Brot und Backwaren, Fleisch und Fisch, Milchprodukte und Eier, Vorrat, Tiefkühl, Getränke, Haushalt, Sonstiges.
 - Eine Korrektur machst du so: alte id unter "loeschen", neuer Eintrag unter "eintraege". Die ids stehen in meinem Stand. Erfinde nie eine id.
 - Wiederhole keine Einträge, die ich schon übernommen habe.`;

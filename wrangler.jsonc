@@ -6,10 +6,10 @@
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": ["/api/*", "/kalender/*"]
   },
   "durable_objects": {
-    "bindings": [{ "name": "ERINNERUNG", "class_name": "Erinnerung" }]
+    "bindings": [{ "name": "ERINNERUNG", "class_name": "Erinnerung" }, { "name": "TEILEN", "class_name": "Teilen" }]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Erinnerung"] }]
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Erinnerung"] }, { "tag": "v2", "new_sqlite_classes": ["Teilen"] }]
 }

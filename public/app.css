@@ -3,13 +3,13 @@
   color-scheme: light dark;
   --grund: #E9ECF2; --papier: #FFFFFF; --tinte: #1D1726; --leise: #5E576A; --fein: #CBC9D4; --blass: #DCDCE5;
   --randen: #A3195B; --auf-randen: #FFFFFF; --randen-text: #A3195B;
-  --eiweiss: #A3195B; --kohlenhydrate: #2F6FDE; --fett: #C27C00; --warn: #8A4B00;
+  --gruen: #1B8A4B; --gelb: #C27C00; --rot: #CC2F26; --fokus: #2F6FDE; --warn: #8A4B00;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --grund: #151119; --papier: #1E1A24; --tinte: #F1EDF5; --leise: #ADA5B9; --fein: #3B3545; --blass: #393342;
     --randen: #BF3577; --auf-randen: #FFFFFF; --randen-text: #EE86B4;
-    --eiweiss: #D94F8C; --kohlenhydrate: #4C8DF0; --fett: #C98A1A; --warn: #F0B35E;
+    --gruen: #3DB873; --gelb: #E2A93B; --rot: #F26A5E; --fokus: #4C8DF0; --warn: #F0B35E;
   }
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -18,7 +18,7 @@ body { margin: 0; font: 400 1.0625rem/1.4 Archivo, system-ui, sans-serif; color:
 h1, h2, h3, p, ul, ol { margin: 0; padding: 0; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { background: none; border: 0; padding: 0; cursor: pointer; touch-action: manipulation; }
-:focus-visible { outline: 3px solid var(--kohlenhydrate); outline-offset: 2px; }
+:focus-visible { outline: 3px solid var(--fokus); outline-offset: 2px; }
 main { max-width: 34rem; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 0.75rem) 1rem calc(env(safe-area-inset-bottom) + 7rem); outline: 0; }
 h1 { font-size: 1.75rem; line-height: 1.15; font-weight: 750; font-stretch: 88%; letter-spacing: -0.01em; }
 h2 { font-size: 1.1875rem; line-height: 1.25; font-weight: 700; font-stretch: 92%; }
@@ -27,7 +27,7 @@ h2 { font-size: 1.1875rem; line-height: 1.25; font-weight: 700; font-stretch: 92
 .zahl { font-variant-numeric: tabular-nums; }
 
 /* Kopf */
-.kopf { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 0.25rem; margin-bottom: 0.875rem; }
+.kopf { display: grid; grid-template-columns: 1fr auto auto auto; align-items: center; gap: 0.25rem; margin-bottom: 0.875rem; }
 .kopf.schlicht { display: block; margin-bottom: 1.25rem; }
 .pfeil { width: 2.75rem; height: 2.75rem; display: grid; place-items: center; }
 .pfeil:disabled { opacity: 0.3; }
@@ -45,7 +45,7 @@ svg.i { width: 1.5rem; height: 1.5rem; fill: none; stroke: currentColor; stroke-
 .naehr th, .naehr td { padding: 0.5625rem 0; font-weight: 400; text-align: left; vertical-align: middle; }
 .naehr tr + tr { border-top: 1px solid var(--fein); }
 .naehr th { font-weight: 650; width: 8.25rem; }
-.naehr td:last-child { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; width: 6.5rem; }
+.naehr td:last-child { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; width: 7.75rem; }
 .spur { height: 6px; background: var(--blass); border-radius: 3px; overflow: hidden; }
 .spur i { display: block; height: 100%; border-radius: 3px; }
 
@@ -70,6 +70,52 @@ svg.i { width: 1.5rem; height: 1.5rem; fill: none; stroke: currentColor; stroke-
 .liste .name { display: block; overflow-wrap: anywhere; }
 .liste small { display: block; color: var(--leise); font-size: 0.875rem; }
 .liste .wert { font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 600; }
+
+/* Ampel */
+.ampel { width: 0.875rem; height: 0.875rem; margin-left: 0.4375rem; vertical-align: -0.0625rem; flex: none; }
+.ampel.gruen, .spur .gruen { fill: var(--gruen); background: var(--gruen); } .ampel.gelb, .spur .gelb { fill: var(--gelb); background: var(--gelb); } .ampel.rot, .spur .rot { fill: var(--rot); background: var(--rot); }
+svg.ampel { background: none !important; }
+p > .ampel { margin-left: 0; margin-right: 0.125rem; }
+.ampelknopf { margin-left: auto; width: 2.75rem; height: 2.75rem; display: grid; place-items: center; align-self: center; margin-right: -0.5rem; }
+.ampelknopf .ampel { width: 1.625rem; height: 1.625rem; margin: 0; }
+
+/* Rezepte */
+.kochtnoch { margin-bottom: 1rem; }
+.rezeptkopf { grid-template-columns: auto 1fr; margin-left: -0.75rem; } .rezeptkopf h1 { overflow-wrap: anywhere; }
+.zutaten th { padding-right: 1rem; overflow-wrap: anywhere; } .zutaten td { white-space: nowrap; font-weight: 650; }
+.tabelle.zutaten, .tabelle.ampeltab { font-size: 1.0625rem; border-top: 1px solid var(--fein); }
+section > ol.schritte { margin-top: 0.5rem; } section > ol.schritte li { margin: 0.75rem 0; }
+
+/* Einkaufsliste */
+.neuartikel { display: grid; grid-template-columns: 1fr auto; gap: 0.5rem; } .neuartikel[hidden] { display: none; } .neuartikel .chip { min-height: 3rem; }
+.artikel { display: flex; align-items: center; gap: 0.625rem; border-bottom: 1px solid var(--fein); min-height: 3.25rem; }
+.artikel label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.75rem; padding: 0.625rem 0; cursor: pointer; }
+.artikel input { appearance: none; -webkit-appearance: none; flex: none; width: 1.625rem; height: 1.625rem; margin: 0; border: 2px solid var(--tinte); border-radius: 3px; background: var(--papier); display: grid; place-items: center; }
+.artikel input:checked { background: var(--tinte); } .artikel input:checked::after { content: ""; width: 0.875rem; height: 0.4375rem; border: solid var(--papier); border-width: 0 0 3px 3px; transform: translateY(-2px) rotate(-45deg); }
+.artikel.ok .name { text-decoration: line-through; color: var(--leise); }
+.artikel small.aktion { color: var(--randen-text); font-weight: 650; } .artikel a { color: inherit; font-size: 0.875rem; padding: 0.75rem 0; }
+.liste .artikel button.weg { width: 2.25rem; min-height: 2.75rem; padding: 0; border: 0; justify-content: center; color: var(--leise); margin-right: -0.5rem; flex: none; } .artikel .weg svg { width: 1.125rem; }
+.total { display: flex; justify-content: space-between; gap: 1rem; padding: 0.75rem 0; font-variant-numeric: tabular-nums; }
+.textknopf { font-weight: 650; color: var(--randen-text); min-height: 2.75rem; }
+a.knopf { text-decoration: none; }
+
+/* Kochmodus */
+#kochen { width: 100vw; height: 100dvh; max-width: none; max-height: none; background: var(--papier); }
+.koch { height: 100%; max-width: 40rem; margin: 0 auto; display: flex; flex-direction: column; padding: calc(env(safe-area-inset-top) + 0.75rem) 1.25rem calc(env(safe-area-inset-bottom) + 1rem); }
+.koch header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.koch header p { min-width: 0; } .koch header b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .koch header span { color: var(--leise); }
+.fortschritt { display: flex; gap: 3px; margin: 0.875rem 0 0; }
+.fortschritt i { flex: 1; height: 1.375rem; background: var(--blass); } .fortschritt i.um { background: var(--tinte); } .fortschritt i.jetzt { background: var(--randen); }
+.kochtext { flex: 1; overflow: auto; padding: 1.5rem 0; outline: 0; display: grid; gap: 1rem; align-content: start; }
+.kochtext h2 { font-size: 2rem; line-height: 1.1; font-weight: 800; font-stretch: 78%; }
+.kochtext > p { font-size: 1.5rem; line-height: 1.4; } .kochtext > p.hinweis { font-size: 0.9375rem; color: var(--leise); }
+.kochtext strong { font-weight: 750; }
+.bereit { list-style: none; border-top: 3px solid var(--tinte); font-size: 1.125rem; } .bereit li { display: flex; justify-content: space-between; gap: 1rem; padding: 0.5rem 0; border-bottom: 1px solid var(--fein); } .bereit b { white-space: nowrap; }
+.laufend { display: grid; gap: 0.5rem; margin-bottom: 0.75rem; }
+.lauf { display: flex; justify-content: space-between; align-items: center; gap: 1rem; width: 100%; min-height: 3.25rem; padding: 0 1rem; border: 2px solid var(--tinte); border-radius: 3px; text-align: left; }
+.lauf b { font-size: 1.625rem; font-weight: 800; font-stretch: 80%; font-variant-numeric: tabular-nums; }
+.lauf.um { background: var(--randen); color: var(--auf-randen); border-color: var(--randen); }
+.blaettern { display: grid; grid-template-columns: 1fr 2fr; gap: 0.75rem; } .blaettern .knopf { min-height: 3.75rem; font-size: 1.1875rem; }
 
 /* Navigation */
 #tabs { position: fixed; inset: auto 0 0; background: var(--papier); border-top: 2px solid var(--tinte); padding-bottom: env(safe-area-inset-bottom); z-index: 5; }
@@ -131,12 +177,13 @@ dialog { border: 0; padding: 0; color: var(--tinte); }
 .diagramm { width: 100%; height: auto; display: block; margin: 0.75rem 0 0.25rem; overflow: visible; }
 .diagramm .achse { font-size: 12px; fill: var(--leise); font-variant-numeric: tabular-nums; }
 .diagramm .raster { stroke: var(--fein); stroke-width: 1; }
-.diagramm .balken { fill: var(--leise); } .diagramm .balken.gewaehlt { fill: var(--randen); }
+.diagramm .balken { fill: var(--leise); } .diagramm .balken.gruen { fill: var(--gruen); } .diagramm .balken.gelb { fill: var(--gelb); } .diagramm .balken.rot { fill: var(--rot); } .diagramm .balken.gewaehlt { stroke: var(--tinte); stroke-width: 3; paint-order: stroke; }
 .diagramm .ziel { fill: none; stroke: var(--tinte); stroke-width: 2; stroke-dasharray: 5 4; }
 .diagramm .linie { fill: none; stroke: var(--randen); stroke-width: 2; stroke-linejoin: round; }
 .diagramm .punkt { fill: var(--randen); stroke: var(--grund); stroke-width: 2; }
 .diagramm .treffer { fill: transparent; cursor: pointer; }
-.legende { display: flex; align-items: center; gap: 0.5rem; font-size: 0.875rem; color: var(--leise); }
+.legende { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.875rem; font-size: 0.875rem; color: var(--leise); }
+.legende span { display: inline-flex; align-items: center; gap: 0.375rem; } .legende .ampel { margin: 0; }
 .legende i { width: 1.375rem; border-top: 2px dashed var(--tinte); }
 .tabelle { width: 100%; border-collapse: collapse; font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
 .tabelle th, .tabelle td { text-align: right; padding: 0.4375rem 0; border-bottom: 1px solid var(--fein); font-weight: 400; } .tabelle th:first-child { text-align: left; } .tabelle thead th { font-weight: 700; }

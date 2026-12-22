@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Einkaufsliste</title>
+<meta name="description" content="Gemeinsame Einkaufsliste">
+<meta property="og:title" content="Einkaufsliste">
+<meta name="theme-color" content="#E9ECF2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151119" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<main style="padding-bottom:3rem">
+<header class="kopf schlicht"><h1>Einkaufsliste</h1><p class="leise" id="stand" role="status">Wird geladen …</p></header>
+<form id="neu" class="neuartikel" hidden><input name="name" aria-label="Neuer Artikel" placeholder="Artikel hinzufügen" maxlength="100" autocomplete="off" enterkeyhint="done"><button class="chip">Dazu</button></form>
+<div id="liste"></div>
+</main>
+<script type="module" src="/js/liste-seite.js"></script>
+</body>
+</html>

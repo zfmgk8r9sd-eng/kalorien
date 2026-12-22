@@ -1,6 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
 import { neueVapidSchluessel, sendePush } from "./webpush.js";
 import { naechsterTermin } from "./zeit.js";
+import { kalender, planPruefen } from "../public/js/ics.js";
+import { mergen } from "../public/js/liste.js";
 
 // Nur echte Push-Dienste als Ziel zulassen.
 const PUSH_HOSTS = [/\.push\.apple\.com$/, /^fcm\.googleapis\.com$/, /\.push\.services\.mozilla\.com$/, /\.notify\.windows\.com$/];
@@ -26,7 +28,29 @@ function zoneGueltig(z) {
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
+    // Kalender-Abo: nur lesen, die Adresse ist geheim
+    const kal = url.pathname.match(/^\/kalender\/([0-9a-f]{32})\.ics$/);
+    if (kal) {
+      const plan = await env.TEILEN.get(env.TEILEN.idFromName("k" + kal[1])).lesen();
+      if (!plan) return new Response("Nicht gefunden", { status: 404 });
+      return new Response(kalender(plan), { headers: { "Content-Type": "text/calendar; charset=utf-8", "Content-Disposition": 'inline; filename="essensplan.ics"', "Cache-Control": "no-cache" } });
+    }
     if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(req);
+
+    // Geteilte Einkaufsliste und Kalender. Anlegen, ersetzen und löschen kann nur, wer den Schlüssel der App hat.
+    const teil = url.pathname.match(/^\/api\/(liste|kalender)\/([0-9a-f]{32})$/);
+    if (teil) {
+      if (req.headers.get("Origin") !== url.origin) return json({ fehler: "Nicht erlaubt" }, 403);
+      const text = await req.text();
+      if (text.length > 400000) return json({ fehler: "Zu gross" }, 413);
+      let d = {}; try { d = JSON.parse(text || "{}"); } catch { return json({ fehler: "Ungültig" }, 400); }
+      const liste = teil[1] === "liste", stub = env.TEILEN.get(env.TEILEN.idFromName((liste ? "l" : "k") + teil[2])), key = req.headers.get("X-Schluessel") || "";
+      if (req.method === "POST" && liste) { const items = Array.isArray(d.items) ? await stub.abgleichen(d.items) : null; return items ? json({ items }) : json({ fehler: "Nicht gefunden" }, 404); }
+      if (!/^[0-9a-f]{32}$/.test(key)) return json({ fehler: "Nicht erlaubt" }, 403);
+      if (req.method === "PUT") { const wert = liste ? (Array.isArray(d.items) ? mergen(d.items, []) : null) : planPruefen(d.plan); return wert && (await stub.setzen(key, wert)) ? json({ ok: true }) : json({ fehler: "Nicht erlaubt" }, 403); }
+      if (req.method === "DELETE") return (await stub.loeschen(key)) ? json({ ok: true }) : json({ fehler: "Nicht erlaubt" }, 403);
+      return json({ fehler: "Nicht erlaubt" }, 405);
+    }
 
     // Umweg zu Open Food Facts, falls die direkte Abfrage vom Handy scheitert.
     const prod = url.pathname.match(/^\/api\/produkt\/(\d{6,14})$/);
@@ -49,6 +73,11 @@ export default {
 
       if (url.pathname === "/api/push/schluessel" && req.method === "GET") return json({ schluessel: await stub.schluessel() });
       if (url.pathname === "/api/push/test" && req.method === "POST") return json(await stub.test());
+      if (url.pathname === "/api/push/timer" && req.method === "POST") {
+        const d = await req.json().catch(() => null);
+        if (!/^[a-z0-9]{8}$/.test(d?.id) || !(d.ende === null || (d.ende > Date.now() - 60000 && d.ende < Date.now() + 13 * 3600e3))) return json({ fehler: "Ungültige Angaben" }, 400);
+        return json(await stub.timer(d.id, d.ende));
+      }
       if (url.pathname === "/api/push" && req.method === "GET") return json(await stub.status());
       if (url.pathname === "/api/push" && req.method === "DELETE") { await stub.abmelden(); return json({ ok: true }); }
       if (url.pathname === "/api/push" && req.method === "PUT") {
@@ -62,6 +91,30 @@ export default {
   },
 };
 
+// Pro geteilter Liste oder Kalender-Abo ein Objekt
+export class Teilen extends DurableObject {
+  async lesen() { return (await this.ctx.storage.get("wert")) ?? null; }
+  async setzen(key, wert) {
+    const k = await this.ctx.storage.get("schluessel");
+    if (k && k !== key) return false;
+    await this.ctx.storage.put({ schluessel: key, wert });
+    return true;
+  }
+  async abgleichen(items) {
+    const alt = await this.ctx.storage.get("wert");
+    if (!alt) return null;
+    const neu = mergen(alt, items);
+    if (JSON.stringify(neu) !== JSON.stringify(alt)) await this.ctx.storage.put("wert", neu);
+    return neu;
+  }
+  async loeschen(key) {
+    const k = await this.ctx.storage.get("schluessel");
+    if (k && k !== key) return false;
+    await this.ctx.storage.deleteAll();
+    return true;
+  }
+}
+
 // Pro Handy ein Objekt: kennt nur das Push-Abo und die Uhrzeit, keine Ernährungsdaten.
 export class Erinnerung extends DurableObject {
   async schluessel() {
@@ -71,40 +124,76 @@ export class Erinnerung extends DurableObject {
   }
   async status() {
     const a = await this.ctx.storage.get("anmeldung");
-    return { aktiv: !!a, zeit: a?.zeit, naechste: await this.ctx.storage.getAlarm(), letzterFehler: (await this.ctx.storage.get("fehler")) ?? null };
+    return { aktiv: !!a, zeit: a?.zeit, naechste: (await this.ctx.storage.get("abend")) ?? (await this.ctx.storage.getAlarm()), letzterFehler: (await this.ctx.storage.get("fehler")) ?? null };
   }
   async anmelden(abo, zeit, zone, origin) {
     await this.schluessel();
     await this.ctx.storage.put("anmeldung", { abo, zeit, zone, origin });
     const naechste = naechsterTermin(Date.now(), zeit, zone);
-    await this.ctx.storage.setAlarm(naechste);
+    await this.ctx.storage.put("abend", naechste);
+    await this.wecken();
     return { ok: true, naechste };
   }
   async abmelden() {
     await this.ctx.storage.deleteAlarm();
-    await this.ctx.storage.delete("anmeldung");
+    await this.ctx.storage.delete(["anmeldung", "abend", "timer"]);
+  }
+  // Ein Objekt hat nur einen Wecker: immer auf das nächste Ereignis stellen.
+  async wecken() {
+    const timer = (await this.ctx.storage.get("timer")) ?? {};
+    let abend = await this.ctx.storage.get("abend");
+    if (!abend) {
+      const a = await this.ctx.storage.get("anmeldung");
+      abend = naechsterTermin(Date.now(), a.zeit, a.zone);
+      await this.ctx.storage.put("abend", abend);
+    }
+    await this.ctx.storage.setAlarm(Math.min(abend, ...Object.values(timer)));
+  }
+  async timer(id, ende) {
+    if (!(await this.ctx.storage.get("anmeldung"))) return { ok: false };
+    const t = (await this.ctx.storage.get("timer")) ?? {};
+    // 3 Sekunden Reserve: Ist die App offen, klingelt sie selbst und sagt hier ab.
+    if (ende === null) delete t[id]; else if (Object.keys(t).length < 12) t[id] = ende + 3000;
+    await this.ctx.storage.put("timer", t);
+    await this.wecken();
+    return { ok: true };
   }
   async test() {
     if (!(await this.ctx.storage.get("anmeldung"))) return { ok: false, status: 0 };
-    return this.senden(true);
+    return this.senden("test");
   }
   async alarm(info) {
     const a = await this.ctx.storage.get("anmeldung");
     if (!a) return;
-    // Zuerst den nächsten Abend planen, damit ein Fehler heute die Serie nicht stoppt.
-    await this.ctx.storage.setAlarm(naechsterTermin(Date.now(), a.zeit, a.zone));
+    const jetzt = Date.now() + 500;
+    const timer = (await this.ctx.storage.get("timer")) ?? {};
+    const faellig = Object.keys(timer).filter((id) => timer[id] <= jetzt);
+    const abendFaellig = ((await this.ctx.storage.get("abend")) ?? 0) <= jetzt && (faellig.length === 0 || (await this.ctx.storage.get("abend")) !== undefined);
+    // Zuerst das Nächste planen, damit ein Fehler jetzt die Serie nicht stoppt.
+    for (const id of faellig) delete timer[id];
+    await this.ctx.storage.put("timer", timer);
+    if (abendFaellig) await this.ctx.storage.put("abend", naechsterTermin(Date.now(), a.zeit, a.zone));
+    await this.wecken();
+    if (faellig.length) await this.wiederholt("timer");
+    if (abendFaellig) await this.wiederholt("abend");
+  }
+  async wiederholt(art) {
     for (let versuch = 0; versuch < 3; versuch++) {
-      const r = await this.senden(false);
+      const r = await this.senden(art);
       if (r.ok || r.abgelaufen) return;
       await new Promise((f) => setTimeout(f, 2000 * (versuch + 1)));
     }
   }
-  async senden(test) {
+  async senden(art) {
     const a = await this.ctx.storage.get("anmeldung");
     const vapid = await this.ctx.storage.get("vapid");
     // Deklaratives Format (ab iOS 18.4): Scheitert der Service Worker, zeigt iOS diesen Text.
     // Normalerweise ersetzt ihn der Service Worker durch die Zusammenfassung vom Gerät.
-    const nachricht = {
+    const nachricht = art === "timer" ? {
+      web_push: 8030,
+      notification: { title: "Koch-Timer ist fertig", body: "Tippe hier, um weiterzukochen.", navigate: `${a.origin}/?ansicht=kochen`, lang: "de-CH" },
+      art,
+    } : {
       web_push: 8030,
       mutable: true,
       notification: {
@@ -113,7 +202,7 @@ export class Erinnerung extends DurableObject {
         navigate: `${a.origin}/?ansicht=heute`,
         lang: "de-CH",
       },
-      test,
+      art,
     };
     try {
       const r = await sendePush(a.abo, vapid, nachricht, a.origin.startsWith("https:") ? a.origin : "https://example.com");

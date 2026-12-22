@@ -1,3 +1,4 @@
+import { ampelKcal, form } from "./ampel.js";
 import { summe, zieleAm } from "./logik.js";
 import { datumText, esc, n0, n1, plusTage } from "./util.js";
 
@@ -23,7 +24,8 @@ export function kalorienDiagramm({ tage, heute, eintraege, ziele, gewaehlt }) {
     const d = plusTage(heute, i - tage + 1), es = eintraege.filter((e) => e.datum === d);
     return { d, kcal: summe(es).kcal, ziel: zieleAm(ziele, d).kcal, leer: !es.length };
   });
-  const roh = Math.max(...daten.map((x) => Math.max(x.kcal, x.ziel))) * 1.08;
+  for (const x of daten) x.ampel = x.leer ? null : ampelKcal(x.kcal, x.ziel, x.d !== heute);
+  const roh = Math.max(...daten.map((x) => Math.max(x.kcal, x.ziel))) * (tage <= 7 ? 1.16 : 1.08);
   const schritt = roh > 4000 ? 2000 : 1000, max = Math.max(schritt, Math.ceil(roh / 500) * 500);
   const y = (v) => T + (H - U - T) * (1 - v / max);
   const sp = (W - L - R) / tage, b = Math.min(24, sp - 2);
@@ -32,11 +34,12 @@ export function kalorienDiagramm({ tage, heute, eintraege, ziele, gewaehlt }) {
   let balken = "", zielPfad = "";
   daten.forEach((x, i) => {
     const cx = L + sp * (i + 0.5), h = y(0) - y(x.kcal), r = Math.min(4, b / 2, h);
-    if (x.kcal > 0) balken += `<path class="balken${x.d === gewaehlt ? " gewaehlt" : ""}" d="M${cx - b / 2} ${y(0)}v${-(h - r)}q0 ${-r} ${r} ${-r}h${b - 2 * r}q${r} 0 ${r} ${r}v${h - r}z"/>`;
+    if (x.kcal > 0) balken += `<path class="balken ${x.ampel?.stufe ?? ""}${x.d === gewaehlt ? " gewaehlt" : ""}" d="M${cx - b / 2} ${y(0)}v${-(h - r)}q0 ${-r} ${r} ${-r}h${b - 2 * r}q${r} 0 ${r} ${r}v${h - r}z"/>`;
+    if (x.ampel && tage <= 7) balken += `<g class="ampel ${x.ampel.stufe}" transform="translate(${cx - 7} ${y(x.kcal) - 19}) scale(.875)">${form(x.ampel.stufe)}</g>`;
     zielPfad += `${i ? "L" : "M"}${L + sp * i} ${y(x.ziel)}L${L + sp * (i + 1)} ${y(x.ziel)}`;
     const zeigen = tage <= 7 || i % 7 === (tage - 1) % 7;
     if (zeigen) balken += `<text class="achse" x="${cx}" y="${H - 5}" text-anchor="${tage > 7 && i === tage - 1 ? "end" : "middle"}">${datumText(x.d, tage <= 7 ? { weekday: "short" } : { day: "numeric", month: "numeric" })}</text>`;
-    balken += `<rect class="treffer" data-tun="tagWaehlen" data-datum="${x.d}" x="${L + sp * i}" y="0" width="${sp}" height="${H}" tabindex="0" role="button" aria-label="${datumText(x.d)}: ${x.leer ? "keine Einträge" : n0(x.kcal) + " von " + n0(x.ziel) + " kcal"}"/>`;
+    balken += `<rect class="treffer" data-tun="tagWaehlen" data-datum="${x.d}" x="${L + sp * i}" y="0" width="${sp}" height="${H}" tabindex="0" role="button" aria-label="${datumText(x.d)}: ${x.leer ? "keine Einträge" : n0(x.kcal) + " von " + n0(x.ziel) + " kcal, " + x.ampel.wort}"/>`;
   });
   return { svg: `<svg class="diagramm" viewBox="0 0 ${W} ${H}" role="group" aria-label="Kalorien pro Tag">${g}<g>${balken.replace(/<rect class="treffer"[^>]*\/>/g, "")}</g><path class="ziel" d="${zielPfad}"/>${(balken.match(/<rect class="treffer"[^>]*\/>/g) || []).join("")}</svg>`, daten };
 }

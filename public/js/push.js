@@ -40,6 +40,10 @@ export async function deaktivieren() {
   await kvSetzen("push", { ...alt, aktiv: false });
 }
 export const testen = () => api("/api/push/test", "POST");
+// Koch-Timer: Der Server erinnert auch dann, wenn die App im Hintergrund ist. ende = null bricht ab.
+export async function timerMelden(id, ende) {
+  try { if ((await kv("push"))?.aktiv) await api("/api/push/timer", "POST", { id, ende }); } catch { /* offline: Der Timer in der App läuft trotzdem */ }
+}
 // Einmal pro Tag erneuern: fängt abgelaufene Abos und Reisen in andere Zeitzonen ab.
 export async function auffrischen() {
   const p = await kv("push");

@@ -1,11 +1,11 @@
 // Kleine Hülle um IndexedDB. Alles bleibt auf dem Gerät.
-const STORES = ["eintraege", "tage", "produkte", "kv"];
-const KEY = { eintraege: "id", tage: "datum", produkte: "code", kv: "k" };
+export const STORES = ["eintraege", "tage", "produkte", "rezepte", "plan", "liste", "kv"];
+const KEY = { eintraege: "id", tage: "datum", produkte: "code", rezepte: "id", plan: "id", liste: "id", kv: "k" };
 let db;
 export function oeffnen() {
   return new Promise((ok, nein) => {
-    const r = indexedDB.open("kalorien", 1);
-    r.onupgradeneeded = () => { for (const s of STORES) r.result.createObjectStore(s, { keyPath: KEY[s] }); };
+    const r = indexedDB.open("kalorien", 2);
+    r.onupgradeneeded = () => { for (const s of STORES) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s, { keyPath: KEY[s] }); };
     r.onsuccess = () => { db = r.result; db.onversionchange = () => db.close(); ok(); };
     r.onerror = () => nein(r.error);
   });
