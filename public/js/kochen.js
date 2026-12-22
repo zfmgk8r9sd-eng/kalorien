@@ -2,6 +2,7 @@
 import * as DB from "./db.js";
 import { timerMelden } from "./push.js";
 import { dauerText, mengeText, schrittTeile, uhrText, zutatenImSchritt } from "./rezept.js";
+import { hinein } from "./bewegung.js";
 import { esc, neueId } from "./util.js";
 
 const dlg = document.querySelector("#kochen");
@@ -43,25 +44,30 @@ export function oeffnen(rezept, portionen, optionen) {
   wachBleiben(); zeichnen();
   clearInterval(takt); takt = setInterval(ticken, 250);
 }
-function schliessen() { dlg.close(); }
+function schliessen() {
+  // Versehentlich gestartet: Beim ersten Schritt ohne Timer gibt es nichts, was man fortsetzen müsste
+  if (Z && Z.schritt === 0 && !Z.timer.length) { Z = null; merken(); }
+  dlg.close();
+}
 dlg.addEventListener("close", () => { clearInterval(takt); takt = null; sperre?.release().catch(() => {}); sperre = null; if (navigator.audioSession) navigator.audioSession.type = "auto"; dlg.innerHTML = ""; opt.zu?.(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && dlg.open) { wachBleiben(); ticken(); } });
 
 function timerHtml() {
   return Z.timer.map((t) => { const um = t.ende - Date.now() <= 0; return `<button class="lauf${um ? " um" : ""}" data-koch="timerWeg" data-id="${esc(t.id)}" aria-label="${esc(t.name)}: Timer ${um ? "fertig, schließen" : "abbrechen"}"><span>${esc(t.name)}</span><b data-uhr="${esc(t.id)}">${um ? "Fertig" : uhrText(t.ende - Date.now())}</b></button>`; }).join("");
 }
-function zeichnen() {
+function zeichnen(richtung = 0) {
   const n = R.schritte.length, i = Z.schritt, f = Z.portionen / R.portionen, ende = i >= n, s = R.schritte[i];
   const balken = R.schritte.map((_, k) => `<i class="${k < i || ende ? "um" : k === i ? "jetzt" : ""}"></i>`).join("");
   const zu = ende ? [] : zutatenImSchritt(R, s), laeuft = Z.timer.some((t) => t.schritt === i);
   dlg.innerHTML = `<div class="koch"><header><p><b>${esc(R.name)}</b><span>${ende ? "Alles erledigt" : `Schritt ${i + 1} von ${n}`}</span></p><button class="chip" data-koch="zu">Schließen</button></header>
     <div class="fortschritt" aria-hidden="true">${balken}</div>
     <div class="kochtext" tabindex="-1">${ende
-      ? `<h2>Guten Appetit!</h2><p>${R.naehr ? "Trag deine Portion gleich ins Tagebuch ein." : "Dein Essen ist fertig."}</p>${R.naehr ? '<button class="knopf" data-koch="eintragen">Portion eintragen</button>' : ""}`
+      ? `<div class="geschafft"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="28"/><path d="M20 33l8.500 8.500L45 24" pathLength="1"/></svg></div><h2>Guten Appetit!</h2><p>${R.naehr ? "Trag deine Portion gleich ins Tagebuch ein." : "Dein Essen ist fertig."}</p>${R.naehr ? '<button class="knopf" data-koch="eintragen">Portion eintragen</button>' : ""}${opt.vorrat?.(R, Z.portionen, true) ? '<button class="knopf zweit" data-koch="vorrat">Zutaten vom Vorrat abbuchen</button>' : ""}`
       : `${s.titel ? `<h2>${esc(s.titel)}</h2>` : ""}<p>${schrittTeile(R, s, f).map((t) => (t.zutat ? `<strong>${esc(t.zutat)}</strong>` : esc(t.text))).join("")}</p>
         ${zu.length ? `<ul class="bereit" aria-label="Zutaten für diesen Schritt">${zu.map((z) => `<li><span>${esc(z.name)}</span><b>${esc(mengeText(z.menge == null ? null : z.menge * f, z.einheit))}</b></li>`).join("")}</ul>` : ""}
         ${s.timer && !laeuft ? `<button class="knopf zweit" data-koch="timer">Timer starten: ${dauerText(s.timer)}</button>${opt.push ? "" : '<p class="hinweis">Lass die App offen, damit du den Timer hörst.</p>'}` : ""}`}</div>
     <footer><div class="laufend" role="status">${timerHtml()}</div><div class="blaettern"><button class="knopf zweit" data-koch="zurueck" ${i ? "" : "disabled"}>Zurück</button><button class="knopf" data-koch="${ende ? "fertig" : "weiter"}">${ende ? "Kochen beenden" : i === n - 1 ? "Fertig" : "Weiter"}</button></div></footer></div>`;
+  if (richtung) hinein(dlg.querySelector(".kochtext"), richtung * 1.6);
 }
 function ticken() {
   if (!Z || !dlg.open) return;
@@ -77,15 +83,16 @@ function ticken() {
 }
 const TUN = {
   zu: schliessen,
-  weiter: () => { Z.schritt++; merken(); zeichnen(); dlg.querySelector(".kochtext").focus(); },
-  zurueck: () => { Z.schritt--; merken(); zeichnen(); dlg.querySelector(".kochtext").focus(); },
+  weiter: () => { Z.schritt++; merken(); zeichnen(1); dlg.querySelector(".kochtext").focus(); },
+  zurueck: () => { Z.schritt--; merken(); zeichnen(-1); dlg.querySelector(".kochtext").focus(); },
   timer: () => {
     const s = R.schritte[Z.schritt], t = { id: neueId(), schritt: Z.schritt, name: s.titel || `Schritt ${Z.schritt + 1}`, ende: Date.now() + s.timer * 1000 };
     Z.timer.push(t); tonBereit(); merken(); if (opt.push) timerMelden(t.id, t.ende); zeichnen();
   },
   timerWeg: (b) => { Z.timer = Z.timer.filter((t) => t.id !== b.dataset.id); timerMelden(b.dataset.id, null); merken(); zeichnen(); },
   fertig: () => { Z.timer.forEach((t) => timerMelden(t.id, null)); Z = null; merken(); schliessen(); },
-  eintragen: () => { const r = R, w = opt.eintragen; TUN.fertig(); w(r); },
+  vorrat: () => { const r = R, p = Z.portionen, w = opt.vorrat; TUN.fertig(); w(r, p); },
+  eintragen: () => { const r = R, p = Z.portionen, w = opt.eintragen; TUN.fertig(); w(r, p); },
 };
 dlg.addEventListener("click", (e) => { const b = e.target.closest("[data-koch]"); if (b && !b.disabled) TUN[b.dataset.koch](b); });
 // Wischen wie beim Blättern

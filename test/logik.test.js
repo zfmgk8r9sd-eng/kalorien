@@ -6,6 +6,7 @@ import { mengeText, rezeptEintrag, rezeptFuerClaude, schrittTeile, uhrText } fro
 import { kalender } from "../public/js/ics.js";
 import { gruppen, kategorien, listeHtml, listeText, mergen } from "../public/js/liste.js";
 import { eingabe, zahl } from "../public/js/util.js";
+import * as V from "../public/js/vorrat.js";
 import { naechsterTermin } from "../src/zeit.js";
 
 const H = "2026-12-22";
@@ -132,4 +133,31 @@ test("Körperwerte: Import, Export, Sicherung, Unplausibles", () => {
   const tage = [{ datum: H, wasser: 0, gewicht: 80, koerper: { kfa: 18.5, taille: 84 } }];
   const x = jsonFinden(exportFuerClaude({ tage: 30, heute: H, eintraege: [], tagesdaten: tage, ziele: [], notiz: null })).tage[0]; assert.equal(x.kfa, 18.5); assert.deepEqual(x.umfang_cm, { taille: 84 });
   assert.deepEqual(sicherungPruefen({ app: "kalorien-sicherung", eintraege: [], kv: [], tage: [{ ...tage[0], koerper: { ...tage[0].koerper, "<b>": 1 } }] }).tage, tage);
+});
+
+test("Vorrat: Buchen, Zusammenführen, Namen und Mengen", () => {
+  const x = V.vorratArtikel({ id: "aaaa", name: "Rote Linsen", code: "4001234567890", n: 2, packung: 500, einheit: "g", min: 2, mhd: "2026-12-25", t: 1 });
+  const y = V.vorratArtikel(V.gebucht(x, -1, H)); assert.equal(y.n, 1); assert.deepEqual(y.v, [H]); assert.equal(V.gebucht(y, -5, H).n, 0); assert.equal(V.vorratMergen([y], [x])[0].n, 1);
+  assert.deepEqual(V.nachkauf(y), { name: "Rote Linsen", menge: "500 g", kategorie: "Vorrat", laden: "", code: "4001234567890" }); assert.equal(V.baldAb([x], H).length, 1);
+  assert.equal(V.vorratArtikel({ id: "<b>", name: "x" }), null); assert.equal(V.vorratArtikel({ id: "aaaa", name: "x", einheit: "<b>", v: ["böse"] }).einheit, "g");
+  const p = (a, b) => V.passt(a, b); assert.ok(p("rote Linsen, gewaschen", "Linsen rot")); assert.ok(p("Möhren (Karotten)", "Bio Möhre")); assert.ok(p("Spaghetti", "Spaghetti No. 5 (Barilla)")); assert.ok(!p("Milch", "Kokosmilch")); assert.ok(!p("Butter", "Erdnussbutter")); assert.ok(p("Tomaten", "Gehackte Tomaten"));
+  const m = (s) => { const r = V.mengeLesen(s); return [r.n, r.packung, r.einheit].join(); };
+  assert.deepEqual(["2 × 500 g", "1 kg", "3 Stück", "", "2 Dosen à 400 g", "1,5 l", "2 Packungen"].map(m), ["2,500,g", "1,1000,g", "3,,g", "1,,g", "2,400,g", "1,1500,ml", "2,,g"]);
+});
+test("Vorrat: Freitext", () => {
+  const f = (s) => { const r = V.vorratLesen(s); return [r.name, r.n, r.packung, r.einheit].join("|"); };
+  assert.deepEqual(["2 × Rote Linsen 500 g", "Reis 1 kg", "3 Dosen Gehackte Tomaten 400 g", "10 Eier", "Haferflocken", "500 g Mehl", "2x Milch 1,5 l", "7 Zwerge Saft", "Cola Zero"].map(f), ["Rote Linsen|2|500|g", "Reis|1|1000|g", "Gehackte Tomaten|3|400|g", "Eier|10||g", "Haferflocken|1||g", "Mehl|1|500|g", "Milch|2|1500|ml", "Zwerge Saft|7||g", "Cola Zero|1||g"]);
+  assert.equal(V.vorratArtikel({ id: "aaaa", name: "Gehackte Tomaten" }).kategorie, "Vorrat");
+});
+test("Vorrat: Rezepte, Einkauf aus Plan, Abbuchen, Einräumen", () => {
+  const l = V.vorratArtikel({ id: "aaaa", name: "Rote Linsen", n: 1, packung: 500, einheit: "g" }), l2 = V.vorratArtikel({ id: "bbbb", name: "Rote Linsen Bio", n: 1, packung: 250, einheit: "g", mhd: "2027-01-01" }), o = V.vorratArtikel({ id: "cccc", name: "Olivenöl", n: 0.5, packung: 750, einheit: "ml" }), b = V.vorratArtikel({ id: "dddd", name: "Gemüsebrühe", n: 1, packung: 500, einheit: "ml" });
+  const r = importPruefen(PROJEKTANWEISUNG, new Set(["id-eines-eintrags"]), H).plan.rezepte[0], v = [l, l2, o, b];
+  const z = zutatenAusPlan([{ datum: H, name: r.name, portionen: 2 }], [r], H, H, v);
+  assert.deepEqual(z.vorhanden.map((x) => x.name).sort(), ["Olivenöl", "rote Linsen"]); assert.deepEqual(z.zutaten, [{ name: "Möhren, in Scheiben", menge: "300 g" }, { name: "Gemüsebrühe", menge: "300 ml" }]);
+  // Zuerst die Packung, die abläuft
+  assert.deepEqual(V.verbrauchFuer(r.zutaten, v, 2), [{ id: "bbbb", n: 1 }, { id: "aaaa", n: 0.1 }, { id: "dddd", n: 1 }]);
+  let i = 0; const e = V.einraeumen(mergen([{ id: "eeee", name: "Rote Linsen", menge: "2 × 500 g", ok: true }, { id: "ffff", name: "Reis", menge: "1 kg", ok: true }, { id: "gggg", name: "Milch" }], []), v, () => "neu" + i++);
+  assert.deepEqual(e.vorrat.map((x) => [x.name, x.n, x.packung]), [["Rote Linsen", 3, 500], ["Reis", 1, 1000]]); assert.equal(e.liste.length, 2); assert.ok(e.liste.every((x) => x.weg));
+  const p = importPruefen(PROJEKTANWEISUNG, new Set(["id-eines-eintrags"]), H).plan.vorrat; assert.deepEqual(p.map((x) => [x.art, x.n, x.artikel.min]), [["dazu", 2, 0], ["setzen", null, 2]]);
+  assert.equal(sicherungPruefen({ app: "kalorien-sicherung", eintraege: [], kv: [], vorrat: [l, { id: "x" }] }).vorrat.length, 1);
 });

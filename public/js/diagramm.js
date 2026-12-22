@@ -25,8 +25,8 @@ export function kalorienDiagramm({ tage, heute, eintraege, ziele, gewaehlt }) {
   let balken = "", zielPfad = "";
   daten.forEach((x, i) => {
     const cx = L + sp * (i + 0.5), h = y(0) - y(x.kcal), r = Math.min(8, b / 2, h);
-    if (x.kcal > 0) balken += `<path class="balken ${x.ampel?.stufe ?? ""}${x.d === gewaehlt ? " gewaehlt" : ""}" d="M${cx - b / 2} ${y(0)}v${-(h - r)}q0 ${-r} ${r} ${-r}h${b - 2 * r}q${r} 0 ${r} ${r}v${h - r}z"/>`;
-    if (x.ampel && tage <= 7) balken += `<g class="ampel ${x.ampel.stufe}" transform="translate(${cx - 7} ${y(x.kcal) - 19}) scale(.875)">${form(x.ampel.stufe)}</g>`;
+    if (x.kcal > 0) balken += `<path style="--i:${i / tage}" class="balken ${x.ampel?.stufe ?? ""}${x.d === gewaehlt ? " gewaehlt" : ""}" d="M${cx - b / 2} ${y(0)}v${-(h - r)}q0 ${-r} ${r} ${-r}h${b - 2 * r}q${r} 0 ${r} ${r}v${h - r}z"/>`;
+    if (x.ampel && tage <= 7) balken += `<g class="kopfzeichen" style="--i:${i / tage}"><g class="ampel ${x.ampel.stufe}" transform="translate(${cx - 7} ${y(x.kcal) - 19}) scale(.875)">${form(x.ampel.stufe)}</g></g>`;
     zielPfad += `${i ? "L" : "M"}${L + sp * i} ${y(x.ziel)}L${L + sp * (i + 1)} ${y(x.ziel)}`;
     const zeigen = tage <= 7 || i % 7 === (tage - 1) % 7;
     if (zeigen) balken += `<text class="achse" x="${cx}" y="${H - 5}" text-anchor="${tage > 7 && i === tage - 1 ? "end" : "middle"}">${datumText(x.d, tage <= 7 ? { weekday: "short" } : { day: "numeric", month: "numeric" })}</text>`;
@@ -47,7 +47,7 @@ export function gewichtDiagramm(punkte, ziel, name = "Gewicht", einheit = "kg") 
   for (const v of new Set([lo, mitte, hi])) g += `<line class="raster" x1="0" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text class="achse" x="${W}" y="${y(v) + 4}" text-anchor="end">${n0(v)}</text>`;
   if (ziel) g += `<path class="ziel" d="M0 ${y(ziel)}H${W - R}"/>`;
   const l = punkte.at(-1);
-  g += `<path class="linie" d="${punkte.map((p, i) => `${i ? "L" : "M"}${x(p.datum).toFixed(1)} ${y(p.kg).toFixed(1)}`).join("")}"/>`;
+  g += `<path class="linie" pathLength="1" d="${punkte.map((p, i) => `${i ? "L" : "M"}${x(p.datum).toFixed(1)} ${y(p.kg).toFixed(1)}`).join("")}"/>`;
   g += `<circle class="punkt" cx="${x(l.datum)}" cy="${y(l.kg)}" r="5"/>`;
   g += `<text class="achse" x="0" y="${H - 5}">${datumText(punkte[0].datum, { day: "numeric", month: "numeric" })}</text>`;
   if (t1 !== t0) g += `<text class="achse" x="${W - R}" y="${H - 5}" text-anchor="end">${datumText(l.datum, { day: "numeric", month: "numeric" })}</text>`;

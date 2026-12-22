@@ -9,7 +9,7 @@ export async function starten(art, daten) {
   await kvSetzen(art, z); return z;
 }
 export async function beenden(art) { const z = await kv(art); if (z) await ruf(`/api/${art}/${z.token}`, "DELETE", undefined, kopf(z)); await kvSetzen(art, null); }
-export const abgleichen = async (z, items) => (await ruf(`/api/liste/${z.token}`, "POST", { items }, kopf(z))).items;
+export const abgleichen = (z, items, vorrat) => ruf(`/api/liste/${z.token}`, "POST", { items, vorrat }, kopf(z));
 export const planSenden = (z, plan) => ruf(`/api/kalender/${z.token}`, "PUT", { plan }, kopf(z));
 export const listenLink = (z) => `${location.origin}/liste#${z.token}`;
 export const kalenderLink = (z, abo) => `${abo ? "webcal:" : location.protocol}//${location.host}/kalender/${z.token}.ics`;

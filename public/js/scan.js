@@ -30,7 +30,7 @@ export async function ausBild(datei) {
   return r?.text ? normal(r.text) : null;
 }
 
-export async function kameraStarten(video, gefunden) {
+export async function kameraStarten(video, gefunden, dauernd = false) {
   const [z, strom] = await Promise.all([
     laden(),
     navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } } }),
@@ -45,7 +45,7 @@ export async function kameraStarten(video, gefunden) {
   if (kann.zoom?.max >= 2) spur.applyConstraints({ advanced: [{ zoom: 2 }] }).catch(() => {});
 
   const cv = document.createElement("canvas"), cx = cv.getContext("2d", { willReadFrequently: true });
-  let letzter = "";
+  let letzter = "", gezaehlt = "", gesehen = 0;
   (async () => {
     while (laeuft) {
       const w = video.videoWidth, h = video.videoHeight;
@@ -58,9 +58,14 @@ export async function kameraStarten(video, gefunden) {
           const [r] = await z.readBarcodes(cx.getImageData(0, 0, cv.width, cv.height), OPT);
           if (r?.text && laeuft) {
             // Erst wenn zweimal hintereinander derselbe Code erkannt wird, gilt er
-            if (r.text === letzter) { stoppen(); gefunden(normal(r.text)); return; }
+            if (r.text === letzter) {
+              if (!dauernd) { stoppen(); gefunden(normal(r.text)); return; }
+              // Fortlaufend: Dieselbe Packung zählt erst wieder, wenn sie kurz aus dem Bild war
+              if (r.text !== gezaehlt) { gezaehlt = r.text; gefunden(normal(r.text)); }
+              gesehen = Date.now();
+            }
             letzter = r.text;
-          }
+          } else if (gezaehlt && Date.now() - gesehen > 900) { gezaehlt = ""; letzter = ""; }
         } catch { /* nächstes Bild */ }
       }
       await new Promise((ok) => setTimeout(ok, 90));

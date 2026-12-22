@@ -3,6 +3,7 @@ import { neueVapidSchluessel, sendePush } from "./webpush.js";
 import { naechsterTermin } from "./zeit.js";
 import { kalender, planPruefen } from "../public/js/ics.js";
 import { mergen } from "../public/js/liste.js";
+import { vorratMergen } from "../public/js/vorrat.js";
 
 // Nur echte Push-Dienste als Ziel zulassen.
 const PUSH_HOSTS = [/\.push\.apple\.com$/, /^fcm\.googleapis\.com$/, /\.push\.services\.mozilla\.com$/, /\.notify\.windows\.com$/];
@@ -63,16 +64,16 @@ export default {
     if (teil) {
       if (req.headers.get("Origin") !== url.origin) return json({ fehler: "Nicht erlaubt" }, 403);
       const text = await req.text();
-      if (text.length > 400000) return json({ fehler: "Zu groß" }, 413);
+      if (text.length > 600000) return json({ fehler: "Zu groß" }, 413);
       let d = {}; try { d = JSON.parse(text || "{}"); } catch { return json({ fehler: "Ungültig" }, 400); }
       const liste = teil[1] === "liste", stub = env.TEILEN.get(env.TEILEN.idFromName((liste ? "l" : "k") + teil[2])), key = req.headers.get("X-Schluessel") || "";
       if (req.method === "POST" && liste) {
         if (!Array.isArray(d.items)) return json({ fehler: "Ungültig" }, 400);
-        const r = await stub.abgleichen(d.items, key, req.headers.get("X-Zugang") || "");
+        const r = await stub.abgleichen(d.items, Array.isArray(d.vorrat) ? d.vorrat : [], key, req.headers.get("X-Zugang") || "");
         return json(r, r.status);
       }
       if (!/^[0-9a-f]{32}$/.test(key)) return json({ fehler: "Nicht erlaubt" }, 403);
-      if (req.method === "PUT") { if (!(await besitzer())) return json(CODE, 401); const wert = liste ? (Array.isArray(d.items) ? mergen(d.items, []) : null) : planPruefen(d.plan); if (liste && d.pin !== undefined && !/^\d{4,8}$/.test(d.pin)) return json({ fehler: "PIN muss 4 bis 8 Ziffern haben" }, 400); return wert && (await stub.setzen(key, wert, liste, d.pin)) ? json({ ok: true }) : json({ fehler: "Nicht erlaubt" }, 403); }
+      if (req.method === "PUT") { if (!(await besitzer())) return json(CODE, 401); const wert = liste ? (Array.isArray(d.items) ? mergen(d.items, []) : null) : planPruefen(d.plan); if (liste && d.pin !== undefined && !/^\d{4,8}$/.test(d.pin)) return json({ fehler: "PIN muss 4 bis 8 Ziffern haben" }, 400); return wert && (await stub.setzen(key, wert, liste, d.pin, liste && Array.isArray(d.vorrat) ? d.vorrat : [])) ? json({ ok: true }) : json({ fehler: "Nicht erlaubt" }, 403); }
       if (req.method === "DELETE") return (await stub.loeschen(key)) ? json({ ok: true }) : json({ fehler: "Nicht erlaubt" }, 403);
       return json({ fehler: "Nicht erlaubt" }, 405);
     }
@@ -172,12 +173,13 @@ export class Server extends DurableObject {
 // Pro geteilter Liste oder Kalender-Abo ein Objekt
 export class Teilen extends DurableObject {
   async lesen() { return (await this.ctx.storage.get("wert")) ?? null; }
-  async setzen(key, wert, liste, pin) {
+  async setzen(key, wert, liste, pin, vorrat = []) {
     const k = await this.ctx.storage.get("schluessel");
     if (k && k !== key) return false;
     // Beim erneuten Speichern gehen Häkchen der anderen nicht verloren
     if (liste) wert = mergen((await this.ctx.storage.get("wert")) ?? [], wert);
     await this.ctx.storage.put({ schluessel: key, wert });
+    if (liste) await this.ctx.storage.put("vorrat", vorratMergen((await this.ctx.storage.get("vorrat")) ?? [], vorrat));
     if (pin) {
       const salz = crypto.randomUUID();
       // Neue PIN: alle bisherigen Zugänge und Sperren verfallen
@@ -194,14 +196,16 @@ export class Teilen extends DurableObject {
     await this.ctx.storage.put("zugaenge", [...((await this.ctx.storage.get("zugaenge")) ?? []), await hash(zugang)].slice(-20));
     return { status: 200, zugang };
   }
-  async abgleichen(items, key, zugang) {
+  async abgleichen(items, vorrat, key, zugang) {
     const alt = await this.ctx.storage.get("wert");
     if (!alt) return { status: 404 };
     const besitzer = key && key === (await this.ctx.storage.get("schluessel"));
     if (!besitzer && !(zugang && ((await this.ctx.storage.get("zugaenge")) ?? []).includes(await hash(zugang)))) return { status: 401, ohnePin: !(await this.ctx.storage.get("pin")) };
     const neu = mergen(alt, items);
     if (JSON.stringify(neu) !== JSON.stringify(alt)) await this.ctx.storage.put("wert", neu);
-    return { status: 200, items: neu };
+    const altV = (await this.ctx.storage.get("vorrat")) ?? [], neuV = vorratMergen(altV, vorrat);
+    if (JSON.stringify(neuV) !== JSON.stringify(altV)) await this.ctx.storage.put("vorrat", neuV);
+    return { status: 200, items: neu, vorrat: neuV };
   }
   async loeschen(key) {
     const k = await this.ctx.storage.get("schluessel");

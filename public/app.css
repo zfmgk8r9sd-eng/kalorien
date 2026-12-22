@@ -17,8 +17,8 @@
 }
 [hidden] { display: none !important; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html { background: var(--grund); -webkit-text-size-adjust: 100%; }
-body { margin: 0; font: 400 1.0625rem/1.35 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; letter-spacing: -0.01em; color: var(--tinte); background: var(--grund); overscroll-behavior-y: none; }
+html { overflow-x: clip; background: var(--grund); -webkit-text-size-adjust: 100%; }
+body { margin: 0; overflow-x: clip; font: 400 1.0625rem/1.35 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; letter-spacing: -0.01em; color: var(--tinte); background: var(--grund); overscroll-behavior-y: none; }
 h1, h2, h3, p, ul, ol { margin: 0; padding: 0; }
 button, input, select, textarea { font: inherit; letter-spacing: inherit; color: inherit; }
 button { background: none; border: 0; padding: 0; cursor: pointer; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
@@ -42,7 +42,7 @@ svg.i { width: 1.5rem; height: 1.5rem; fill: none; stroke: currentColor; stroke-
 .pfeil:active { transform: scale(0.92); opacity: 0.7; } .pfeil:disabled { opacity: 0.35; }
 
 /* Karten */
-main > section, main > .liste, #einkauf > section, .etikett { background: var(--papier); border-radius: 1.375rem; padding: 1rem; margin: 0 0 1rem; }
+main > section, main > .liste, #einkauf > section, #liste > section, .etikett { background: var(--papier); border-radius: 1.375rem; padding: 1rem; margin: 0 0 1rem; }
 main > .stapel { margin: 1.25rem 0; }
 main > p { margin: 0 0.25rem 1rem; }
 main > .chips { margin-bottom: 1rem; }
@@ -82,8 +82,10 @@ dl { margin: 0; }
 /* Umschalter */
 .segment { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 0.1875rem; border-radius: 2rem; background: var(--blass); margin-bottom: 1rem; }
 .segment button { min-height: 2.25rem; border-radius: 2rem; font-size: 0.9375rem; font-weight: 550; padding: 0 0.375rem; }
-.segment button[aria-pressed=true] { background: var(--papier); box-shadow: 0 1px 4px rgb(0 0 0 / 0.13); }
-@media (prefers-color-scheme: dark) { .segment button[aria-pressed=true] { background: #636366; } }
+.segment button { position: relative; isolation: isolate; } .segment .pille { z-index: -1; }
+.segment button[aria-pressed=true] .pille { display: block; background: var(--papier); box-shadow: 0 1px 4px rgb(0 0 0 / 0.13); }
+.segment button[aria-pressed=true]:not(:has(.pille)) { background: var(--papier); box-shadow: 0 1px 4px rgb(0 0 0 / 0.13); }
+@media (prefers-color-scheme: dark) { .segment button[aria-pressed=true] .pille, .segment button[aria-pressed=true]:not(:has(.pille)) { background: #636366; } }
 .stapel > .segment { margin: 0; }
 
 /* Mahlzeiten und Listen */
@@ -115,7 +117,9 @@ main > .liste { padding: 0.25rem 1rem; }
 #tabs .kapsel { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); padding: 0.25rem; }
 #tabs .kapsel button { min-height: 3.25rem; border-radius: 2.5rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.0625rem; font-size: 0.6875rem; font-weight: 550; letter-spacing: 0; transition: background 0.25s, transform 0.2s var(--feder); }
 #tabs .kapsel button:active { transform: scale(0.94); }
-#tabs [aria-current] { color: var(--akzent-text); background: var(--blass); }
+#tabs [aria-current] { color: var(--akzent-text); }
+#tabs button { position: relative; } #tabs button > svg { position: relative; }
+.pille { position: absolute; inset: 0; border-radius: 2.5rem; display: none; } #tabs [aria-current] .pille { display: block; background: var(--blass); }
 #tabs .scan { flex: none; width: 3.75rem; height: 3.75rem; border-radius: 50%; display: grid; place-items: center; background: linear-gradient(160deg, var(--ring-a), var(--ring-b) 70%); color: #fff; transition: transform 0.2s var(--feder); }
 #tabs .scan svg { width: 1.75rem; height: 1.75rem; } #tabs .scan:active { transform: scale(0.92); }
 
@@ -174,6 +178,8 @@ dialog { border: 0; padding: 0; color: var(--tinte); }
 #kamera { width: 100vw; height: 100dvh; max-width: none; max-height: none; background: #000; color: #fff; }
 #kamera video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 #kamera .rahmen { position: absolute; left: 9%; right: 9%; top: 32%; height: 11rem; border: 3px solid rgb(255 255 255 / 0.95); border-radius: 1.75rem; box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.42); }
+#kamera .rahmen { animation: atmen 2.4s ease-in-out infinite; } @keyframes atmen { 50% { transform: scale(1.02); } }
+#kamera .rahmen.ok { animation: treffer 0.55s var(--feder); } @keyframes treffer { 30% { border-color: #34C759; transform: scale(0.95); } 60% { border-color: #34C759; } }
 #kamera .oben, #kamera .unten { position: absolute; left: 0; right: 0; padding: 1rem; }
 #kamera .oben { top: env(safe-area-inset-top); display: flex; justify-content: space-between; }
 #kamera .unten { bottom: env(safe-area-inset-bottom); display: grid; gap: 1rem; text-align: center; }
@@ -201,6 +207,14 @@ dialog { border: 0; padding: 0; color: var(--tinte); }
 .tabelle tr + tr > *, .tabelle thead + tbody > tr:first-child > * { border-top: 0.5px solid var(--fein); }
 .tabelle.zutaten, .tabelle.ampeltab { font-size: 1.0625rem; } .zutaten th { padding-right: 1rem; overflow-wrap: anywhere; } .zutaten td { white-space: nowrap; color: var(--leise); }
 
+/* Diagramme wachsen beim Öffnen */
+.frisch .balken { animation: wachsen 0.7s var(--feder) backwards; animation-delay: calc(var(--i) * 260ms); transform-box: fill-box; transform-origin: bottom; }
+@keyframes wachsen { from { transform: scaleY(0); } }
+.frisch .kopfzeichen { animation: auftauchen 0.4s ease-out backwards; animation-delay: calc(360ms + var(--i) * 260ms); } @keyframes auftauchen { from { opacity: 0; } }
+.frisch .linie { stroke-dasharray: 1; animation: zeichnen 0.9s var(--feder) 0.1s backwards; } @keyframes zeichnen { from { stroke-dashoffset: 1; } }
+.frisch .punkt { animation: ploppen 0.4s var(--feder) 0.8s backwards; transform-box: fill-box; transform-origin: center; } @keyframes ploppen { from { transform: scale(0); } 60% { transform: scale(1.35); } }
+details[open] > :not(summary) { animation: aufklappen 0.35s var(--feder); } @keyframes aufklappen { from { opacity: 0; transform: translateY(-0.5rem); } }
+
 /* Ampel */
 .ampel { width: 0.875rem; height: 0.875rem; margin-left: 0.4375rem; vertical-align: -0.0625rem; flex: none; }
 .ampel.gruen { fill: var(--gruen); stroke: var(--gruen); } .ampel.gelb { fill: var(--gelb); stroke: var(--gelb); } .ampel.rot { fill: var(--rot); stroke: var(--rot); }
@@ -217,13 +231,32 @@ section > ol.schritte { margin-top: 0.25rem; }
 .artikel { display: flex; align-items: center; gap: 0.625rem; min-height: 3rem; }
 .artikel label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.75rem; padding: 0.5625rem 0; cursor: pointer; }
 .artikel input { appearance: none; -webkit-appearance: none; flex: none; width: 1.5rem; height: 1.5rem; margin: 0; border: 1.75px solid var(--leise); border-radius: 50%; display: grid; place-items: center; transition: background 0.2s, border-color 0.2s; }
-.artikel input:checked { background: var(--akzent); border-color: var(--akzent); } .artikel input:checked::after { content: ""; width: 0.6875rem; height: 0.375rem; border: solid #fff; border-width: 0 0 2.5px 2.5px; border-radius: 1px; transform: translateY(-1px) rotate(-45deg); }
+.artikel input:checked { background: var(--akzent); border-color: var(--akzent); } .artikel input:checked { animation: haken 0.35s var(--feder); }
+@keyframes haken { 40% { transform: scale(1.25); } }
+.artikel input:checked::after { content: ""; width: 0.6875rem; height: 0.375rem; border: solid #fff; border-width: 0 0 2.5px 2.5px; border-radius: 1px; transform: translateY(-1px) rotate(-45deg); }
 .artikel.ok .name { color: var(--leise); text-decoration: line-through; text-decoration-thickness: 1px; }
 .artikel small.aktion { color: var(--akzent-text); font-weight: 550; } .artikel a { color: var(--akzent-text); text-decoration: none; font-size: 0.875rem; padding: 0.75rem 0; }
 .liste .artikel button.weg { width: 2rem; min-height: 2.75rem; padding: 0; justify-content: center; color: var(--leise); opacity: 0.7; margin-right: -0.5rem; flex: none; } .artikel .weg svg { width: 1rem; }
 .total { display: flex; justify-content: space-between; gap: 1rem; padding: 0 1rem 1rem; font-variant-numeric: tabular-nums; }
 
+.kochbanner { display: flex; align-items: center; gap: 0.625rem; } .kochbanner .knopf { flex: 1; }
+
+/* Vorratsschrank */
+.vorrat { display: flex; align-items: center; gap: 0.75rem; }
+.liste .vorrat > button:first-child, .liste li.vorrat > button:first-child { flex: 1; width: auto; min-width: 0; }
+.stepper.klein { grid-template-columns: 2.25rem 2rem 2.25rem; background: var(--blass); border-radius: 2rem; flex: none; text-align: center; font-variant-numeric: tabular-nums; }
+.stepper.klein b { font: 650 1rem var(--rund); }
+.stepper.klein button, .liste .stepper.klein button { width: auto; min-height: 0; height: 2.25rem; padding: 0; justify-content: center; font-size: 1.25rem; color: var(--akzent-text); }
+.liste li.vorrat > .chip { width: auto; min-height: 2.25rem; padding: 0 0.875rem; flex: none; }
+.bald { color: var(--warn); font-weight: 550; }
+.zutaten small.da { display: block; font-size: 0.8125rem; color: var(--gruen); font-weight: 550; }
+#kamera .segment { margin: 0; background: rgb(60 60 64 / 0.62); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); } #kamera .segment button { color: #fff; min-height: 2.75rem; } #kamera .segment button[aria-pressed=true] { background: #fff; color: #000; }
+.gebucht { display: flex; align-items: center; gap: 0.75rem; text-align: left; background: var(--papier); color: var(--tinte); border-radius: 1.375rem; padding: 0.75rem 1rem; animation: auf 0.35s var(--feder); } .gebucht > span { flex: 1; min-width: 0; } .gebucht span b { display: block; font-weight: 600; overflow-wrap: anywhere; } .gebucht small { color: var(--leise); }
+
 /* Kochmodus */
+#kochen, #kamera { opacity: 0; transform: translateY(4%) scale(0.98); transition: opacity 0.28s, transform 0.4s var(--feder), overlay 0.4s allow-discrete, display 0.4s allow-discrete; } #kochen[open], #kamera[open] { opacity: 1; transform: none; }
+@starting-style { #kochen[open], #kamera[open] { opacity: 0; transform: translateY(6%) scale(0.98); } }
+.geschafft { width: 5rem; } .geschafft svg { fill: none; stroke: var(--gruen); stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; } .geschafft circle { fill: color-mix(in srgb, var(--gruen) 16%, transparent); stroke: none; animation: ploppen 0.5s var(--feder); transform-origin: center; } .geschafft path { stroke-dasharray: 1; animation: zeichnen 0.45s ease-out 0.25s backwards; }
 #kochen { width: 100vw; height: 100dvh; max-width: none; max-height: none; background: var(--grund); }
 .koch { height: 100%; max-width: 40rem; margin: 0 auto; display: flex; flex-direction: column; padding: calc(env(safe-area-inset-top) + 0.75rem) 1rem calc(env(safe-area-inset-bottom) + 1rem); }
 .koch header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0 0.25rem; }
