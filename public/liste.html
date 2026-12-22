@@ -20,9 +20,11 @@
 <button class="knopf">Liste öffnen</button>
 </form>
 <div class="segment" id="sicht" hidden><button data-sicht="einkauf">Einkauf</button><button data-sicht="vorrat">Vorrat</button></div>
+<div class="gitter" id="scannen" style="margin-bottom:1rem" hidden><button class="knopf" data-scan="raus">Ausbuchen</button><button class="knopf zweit" data-scan="rein">Einbuchen</button></div>
 <form id="neu" class="neuartikel" hidden><input name="name" aria-label="Neuer Artikel" placeholder="Artikel hinzufügen" maxlength="100" autocomplete="off" enterkeyhint="done"><button class="chip">Dazu</button><span id="laden"></span></form>
 <div id="liste"></div>
 </main>
+<dialog id="kamera" aria-label="Barcode scannen"></dialog>
 <script type="module" src="/js/liste-seite.js"></script>
 </body>
 </html>
