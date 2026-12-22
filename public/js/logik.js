@@ -3,7 +3,7 @@ import { EMOJI, tagesAmpel } from "./ampel.js";
 import { koerperSauber, MASSE, mass, massOk } from "./koerper.js";
 import { artikel, tageAusText } from "./liste.js";
 import { belegSauber, letzterPreis, monat, postenSumme, preise } from "./haushalt.js";
-import { baldAb, deckung, imVorrat, inhalt, verbraucht, vorratArtikel } from "./vorrat.js";
+import { baldAb, deckung, imVorrat, inhalt, verbraucht, vorratArtikel, TK } from "./vorrat.js";
 import { mengeText, rezeptPruefen } from "./rezept.js";
 import { n0, n1, neueId, plusTage, tag, zahl } from "./util.js";
 
@@ -244,7 +244,7 @@ export function exportFuerClaude({ tage, heute, eintraege, tagesdaten, ziele, no
 /* ---------- Sicherung ---------- */
 // Diese Einstellungen gehören zum Gerät oder sind Zugangsschlüssel und kommen nie in die Sicherung.
 export const NUR_GERAET = ["geraet", "push", "kochen", "besitzer", "liste", "kalender", "kalenderOffen", "sicherung", "briefkasten"];
-const KV_ERLAUBT = ["ziele", "notiz", "importe", "anweisung", "laeden", "budget"];
+const KV_ERLAUBT = ["ziele", "notiz", "importe", "anweisung", "laeden", "budget", "mitesser"];
 // Jeder Datensatz wird Feld für Feld neu aufgebaut. Unbekanntes und Ungültiges fällt weg.
 export function sicherungPruefen(d) {
   if (d?.app !== "kalorien-sicherung" || !Array.isArray(d.eintraege) || !Array.isArray(d.kv)) return null;
@@ -275,6 +275,7 @@ export function sicherungPruefen(d) {
     ziele: (v) => Array.isArray(v) && v.filter((x) => datumOk(x?.ab)).map((x) => ({ ab: x.ab, kcal: Math.max(KCAL_MIN, z(x.kcal, 8000) || STANDARD_ZIELE.kcal), eiweiss: z(x.eiweiss, 500) || STANDARD_ZIELE.eiweiss, kohlenhydrate: z(x.kohlenhydrate, 1200) || STANDARD_ZIELE.kohlenhydrate, fett: z(x.fett, 400) || STANDARD_ZIELE.fett, wasser_ml: z(x.wasser_ml, 8000) || STANDARD_ZIELE.wasser_ml, gewicht_kg: zn(x.gewicht_kg, 400) })),
     notiz: (v) => s(v?.text) && datumOk(v.datum) && { text: s(v.text, 1500), datum: v.datum },
     importe: (v) => Array.isArray(v) && v.filter((x) => typeof x === "string" && x.length < 40).slice(-200),
+    mitesser: (v) => zn(v, 20),
     budget: (v) => zn(v, 100000),
     anweisung: (v) => zn(v, 1000),
     laeden: (v) => Array.isArray(v?.laeden) && { laeden: v.laeden.map((x) => s(x, 40)).filter(Boolean).slice(0, 8), plz: s(v.plz, 5).replace(/\D/g, "") },
@@ -286,7 +287,7 @@ export function sicherungPruefen(d) {
 /* ---------- Essensplan und Einkauf ---------- */
 export const rezeptZu = (p, rezepte) => rezepte.find((r) => r.name.toLowerCase() === (p.rezept || p.name).toLowerCase()) || null;
 export const planNaehr = (p, rezepte) => p.naehr || rezeptZu(p, rezepte)?.naehr || null;
-export const vorratExport = (vorrat, heute) => vorrat.filter((x) => !x.weg && (x.n > 0 || x.min || verbraucht(x, heute))).map((x) => ({ name: x.name, anzahl: x.n, packung: inhalt(x) || undefined, haltbar_bis: (x.n > 0 && x.mhd) || undefined, davon: x.ch.length > 1 ? x.ch.map((c) => ({ anzahl: c.n, haltbar_bis: c.mhd || "unbekannt" })) : undefined, mindestbestand: x.min || undefined, verbraucht_60_tage: verbraucht(x, heute) || undefined }));
+export const vorratExport = (vorrat, heute) => vorrat.filter((x) => !x.weg && (x.n > 0 || (!x.rest && (x.min || verbraucht(x, heute))))).map((x) => ({ name: x.name, fertige_portionen: x.rest ? (x.kategorie === TK ? "eingefroren" : "im Kühlschrank") : undefined, anzahl: x.n, packung: inhalt(x) || undefined, haltbar_bis: (x.n > 0 && x.mhd) || undefined, davon: x.ch.length > 1 ? x.ch.map((c) => ({ anzahl: c.n, haltbar_bis: c.mhd || "unbekannt" })) : undefined, mindestbestand: x.min || undefined, verbraucht_60_tage: verbraucht(x, heute) || undefined }));
 // Zutaten für den Plan, abzüglich dessen, was der Vorrat schon deckt
 export function zutatenAusPlan(plan, rezepte, von, bis, vorrat = []) {
   const m = new Map(), vorhanden = []; let mit = 0;
@@ -354,7 +355,7 @@ export function zusammenfassung(eintraege, tagesdaten, z) {
 }
 
 /* ---------- Projektanweisung für Claude ---------- */
-export const ANWEISUNG_VERSION = 8;
+export const ANWEISUNG_VERSION = 9;
 export const PROJEKTANWEISUNG = `Du bist mein persönlicher Ernährungscoach. Ich führe mein Tagebuch in einer eigenen Kalorien-App auf dem iPhone. Du kannst die App nicht direkt lesen oder beschreiben: Ich kopiere dir meinen Stand als JSON, und du antwortest mit JSON, das ich in der App einfüge.
 
 SO ARBEITEST DU
@@ -376,6 +377,8 @@ REZEPTE
 VORRATSSCHRANK
 - In meinem Stand steht unter "vorrat", was ich zu Hause habe: anzahl sind Packungen, packung ist der Inhalt einer Packung.
 - Verwende bei Rezepten und im Essensplan zuerst Vorräte, vor allem was bald abläuft (haltbar_bis). Sag mir in einem Satz, was davon du einplanst.
+- Einträge mit fertige_portionen sind schon gekochte Reste, anzahl sind Portionen. Plane sie zuerst ein, mit portionen 0 und dem gleichen Rezeptnamen, Reste im Kühlschrank bis haltbar_bis. Sie sind keine Zutaten.
+- Kochst du für mich auf Vorrat, sag mir, welche Portionen ich einfrieren soll. Gekochtes hält im Kühlschrank zwei bis drei Tage, mit Reis oder Pilzen nur bis zum nächsten Tag.
 - Zieh den Vorrat von der Einkaufsliste ab. Reicht er nicht ganz, setze nur die fehlende Menge auf die Liste.
 - Fällt dir auf, dass etwas oft verbraucht wird (verbraucht_60_tage, oft_gegessen_60_tage) und knapp ist, schlage vor, es aufzufüllen, am besten wenn es gerade im Angebot ist. Schlage auch einen Mindestbestand vor.
 - Schicke ich dir ein Foto vom Einkauf ohne Kassenzettel, gib die Lebensmittel unter "vorrat" zum Einbuchen aus.

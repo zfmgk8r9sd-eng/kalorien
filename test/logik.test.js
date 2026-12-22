@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { NUR_GERAET, sicherungPruefen, zutatenAusPlan, einkaufAnfrage, ausOFF, exportFuerClaude, fingerabdruck, importPruefen, jsonFinden, PROJEKTANWEISUNG, zieleAm, zusammenfassung } from "../public/js/logik.js";
+import { NUR_GERAET, sicherungPruefen, zutatenAusPlan, einkaufAnfrage, ausOFF, exportFuerClaude, fingerabdruck, importPruefen, vorratExport, jsonFinden, PROJEKTANWEISUNG, zieleAm, zusammenfassung } from "../public/js/logik.js";
 import { ampelErreichen, ampelKcal, ampelLebensmittel } from "../public/js/ampel.js";
 import { mengeText, rezeptEintrag, rezeptFuerClaude, schrittTeile, uhrText } from "../public/js/rezept.js";
 import { kalender } from "../public/js/ics.js";
@@ -235,4 +235,14 @@ test("Einkaufstage: Text wird zu Terminen, Gruppen, Kassenbon", async () => {
   assert.deepEqual(p.map((x) => x.am), ["2026-12-28", "2026-12-30", "2026-12-30"]); assert.deepEqual(L.termine([...p, a("", "Milch")], "2026-12-29").map((x) => [x.name, x.l.length]), [["Nächster Einkauf", 1], ["Noch offen", 1], ["Morgen", 2]]);
   const b = [H2.belegSauber({ id: "aaaa", datum: "2026-12-28", laden: "Aldi", posten: [{ name: "Bananen", preis: 2 }] })]; assert.deepEqual(p.map((x) => H2.gekauft(x, b)), [true, false, false]);
   assert.match(L.listeText(p, H3), /\*Montag, 28\.12\.\*[^]*Bananen, 8 Stück[^]*\*Mittwoch, 30\.12\.\*/); assert.ok(!L.listeHtml([a("", "Milch")], H3).includes("termin"));
+});
+
+test("Reste: Portionen, Fristen, keine Zutat, kein Einkauf", () => {
+  let i = 0; const id = () => `rest${++i}`, H4 = "2026-12-28", chili = { name: "Chili con Carne mit Reis", zutaten: [{ name: "Rinderhackfleisch" }, { name: "Reis" }] };
+  assert.equal(V.restTage(chili), 1); assert.equal(V.restTage({ zutaten: [{ name: "Preiselbeeren" }, { name: "Reisnudeln" }] }), 2); assert.equal(V.restTage({ zutaten: [{ name: "Basmatireis" }] }), 1); assert.equal(V.restBis(chili, V.TK, H4), "2027-03-28");
+  const a = V.restDazu([], chili.name, V.KUEHL, 2, "2026-12-29", id, H4), b = V.restDazu([a], chili.name, V.KUEHL, 1, "2026-12-31", id, H4), c = V.restDazu([b], chili.name, V.TK, 3, "2027-03-28", id, H4);
+  assert.equal(a.id, b.id); assert.deepEqual([b.n, b.mhd, b.ch.length, c.n, c.kategorie], [3, "2026-12-29", 2, 3, V.TK]); assert.deepEqual(V.resteDa([c, b], "chili con carne mit reis").map((x) => x.id), [b.id, c.id]);
+  assert.equal(V.imVorrat("Reis", [b, c]).length, 0); const leer = V.vorratArtikel(V.gebucht(b, -3, H4)); assert.ok(!V.vorratHtml([leer], [], H4).includes("Chili")); assert.match(V.vorratHtml([c], [], H4), /Portionen, <span class="">haltbar bis 28\.3\.27/);
+  assert.deepEqual(vorratExport([leer, c], H4).map((x) => [x.name, x.fertige_portionen, x.anzahl]), [[chili.name, "eingefroren", 3]]);
+  assert.equal(sicherungPruefen({ app: "kalorien-sicherung", eintraege: [], kv: [], vorrat: [c] }).vorrat[0].rest, chili.name);
 });

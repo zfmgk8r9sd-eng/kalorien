@@ -8,7 +8,7 @@ import * as Kochen from "./kochen.js";
 import { ANWEISUNG_VERSION, ausgabenAnfrage, ausOFF, einkaufAnfrage, exportFuerClaude, fingerabdruck, importPruefen, KCAL_MIN, mahlzeitNachUhr, MAKROS, NUR_GERAET, sicherungPruefen, planBis, planNaehr, kochAnfrage, vorratAnfrage, portion, PROJEKTANWEISUNG, rezeptZu, zutatenAusPlan, summe, zieleAm, zusammenfassung } from "./logik.js";
 import { kalender as kalenderDatei } from "./ics.js";
 import { euro, ladenWahl, listeHtml, listeText, mergen, tageAusText, terminName } from "./liste.js";
-import { aufListe, baldAb, deckung, einraeumen, gebucht, datumLeiste, inhalt, kochbar, kurzesDatum, mitChargen, nachkauf, umdatiert, vorratLesen, verbrauchFuer, vorratArtikel, vorratHtml, vorratMergen } from "./vorrat.js";
+import { aufListe, baldAb, deckung, einraeumen, gebucht, datumLeiste, inhalt, KUEHL, kochbar, kurzesDatum, mitChargen, nachkauf, restBis, restDazu, resteDa, restTage, TK, umdatiert, vorratLesen, verbrauchFuer, vorratArtikel, vorratHtml, vorratMergen } from "./vorrat.js";
 import { neuesPaar, oeffnen as siegelOeffnen } from "./siegel.js";
 import { aenderung, belegSauber, doppelt as bonDoppelt, gekauft, guenstigster, letzterPreis, monat, monatPlus, preise } from "./haushalt.js";
 import * as Tresor from "./tresor.js";
@@ -19,7 +19,7 @@ import { mengeText, portionenText, rezeptEintrag, rezeptFuerClaude, schrittTeile
 import { ausBild, kameraStarten, normal, pruefziffer } from "./scan.js";
 import { datumText, esc, MAHLZEITEN, mahlzeitName, n0, n1, neueId, plusTage, tag, tagName, eingabe, feldwert } from "./util.js";
 
-const VERSION = "2.1.0";
+const VERSION = "2.2.0";
 const $ = (s, w = document) => w.querySelector(s);
 const ansicht = $("#ansicht"), tabs = $("#tabs"), blatt = $("#blatt"), kamera = $("#kamera");
 
@@ -40,7 +40,7 @@ const icon = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${I[n
 /* ---------- Daten ---------- */
 async function laden() {
   [D.eintraege, D.tage, D.produkte, D.rezepte, D.plan, D.liste, D.vorrat, D.vorlagen, D.belege] = await Promise.all(["eintraege", "tage", "produkte", "rezepte", "plan", "liste", "vorrat", "vorlagen", "belege"].map(DB.alle));
-  [D.ziele, D.notiz, D.letzterImport, D.importe, D.push, D.anweisung, D.laeden, D.listeTeil, D.kalender, D.besitzer, D.vorratAbzug, D.sicherung, D.briefkasten, D.budget] = await Promise.all(["ziele", "notiz", "letzterImport", "importe", "push", "anweisung", "laeden", "liste", "kalender", "besitzer", "vorratAbzug", "sicherung", "briefkasten", "budget"].map(DB.kv));
+  [D.ziele, D.notiz, D.letzterImport, D.importe, D.push, D.anweisung, D.laeden, D.listeTeil, D.kalender, D.besitzer, D.vorratAbzug, D.sicherung, D.briefkasten, D.budget, D.mitesser] = await Promise.all(["ziele", "notiz", "letzterImport", "importe", "push", "anweisung", "laeden", "liste", "kalender", "besitzer", "vorratAbzug", "sicherung", "briefkasten", "budget", "mitesser"].map(DB.kv));
   D.ziele ??= []; D.importe ??= [];
   if (D.laeden) D.laeden.laeden = D.laeden.laeden.filter((l) => !["Migros", "Coop", "Denner", "Volg"].includes(l)); // Auswahl aus älteren Versionen
   D.preise = preise(D.belege);
@@ -400,7 +400,7 @@ async function vorratBuchen(x, d) {
   await sichern(ae); scrollTo(0, y);
   if (d > 0) melde(`${x.name} eingebucht`, "Haltbarkeit", () => datumBlatt([[x.id, 1]]));
   else if (ae.length > 1) melde(`${x.name} ist knapp und steht jetzt auf der Einkaufsliste`);
-  else if (n <= 0) melde(`${x.name} ist aufgebraucht`, aufListe(x, D.liste) ? "" : "Auf die Liste", () => vorratKaufen(D.vorrat.find((z) => z.id === x.id)));
+  else if (n <= 0) melde(`${x.name} ist aufgebraucht`, x.rest || aufListe(x, D.liste) ? "" : "Auf die Liste", () => vorratKaufen(D.vorrat.find((z) => z.id === x.id)));
   else if (x.ch.length > 1 && zurueck === null) melde(x.mhd ? `Nimm die Packung bis ${kurzesDatum(x.mhd)}` : `${x.name} ausgebucht`);
 }
 // Fragt für frisch Eingebuchtes nach dem Datum. Jede Zeile lässt sich überspringen.
@@ -471,15 +471,13 @@ function kochBlatt() {
   const alle = kochbar(D.rezepte, D.vorrat, tag()); let l = alle.filter((k) => k.fehlt.length <= 2); const weit = !l.length && alle.length; if (weit) l = alle.slice(0, 3); S.kochbar = l;
   const zeile = (k, i) => `<li class="kochzeile"><button data-tun="kochRezept" data-id="${esc(k.rezept.id)}"><span><span class="name">${esc(k.rezept.name)}</span>${k.bald.length ? `<small class="bald">Verbraucht ${esc(k.bald.map((x) => x.name).slice(0, 3).join(", "))}</small>` : ""}${k.fehlt.length ? `<small>Es fehlt: ${esc(k.fehlt.map((z) => [z.teilweise ? "noch" : "", mengeText(z.menge, z.einheit), z.name].filter(Boolean).join(" ")).join(", "))}</small>` : ""}${k.unklar.length ? `<small>Menge prüfen: ${esc(k.unklar.join(", "))}</small>` : ""}</span>${k.rezept.naehr ? `<span class="wert">${n0(k.rezept.naehr.kcal)} kcal</span>` : ""}</button>${k.fehlt.length ? `<button class="chip" data-tun="kochFehlt" data-i="${i}">Fehlendes auf die Liste</button>` : ""}</li>`;
   const teil = (t, f) => { const x = l.map((k, i) => [k, i]).filter(([k]) => f(k)); return x.length ? `<div><h2>${t}</h2><ul class="liste">${x.map(([k, i]) => zeile(k, i)).join("")}</ul></div>` : ""; };
-  oeffne("Was kann ich kochen?", `${l.length ? (weit ? "<p>Für keines deiner Rezepte ist fast alles da. Am nächsten kommen:</p>" : "") + teil("Alles da", (k) => !k.fehlt.length) + teil("Es fehlt nur wenig", (k) => k.fehlt.length > 0 && !weit) + (weit ? teil("Zum Einkaufen", () => true) : "") : `<p>${D.rezepte.length ? "Keines deiner Rezepte passt zu deinem Vorrat." : "Du hast noch keine Rezepte gespeichert."} Claude kann dir aus deinem Vorrat etwas Neues vorschlagen.</p>`}<button class="knopf zweit" data-tun="kochFragen">Claude nach neuen Ideen fragen</button>`);
+  const re = resteDa(D.vorrat);
+  oeffne("Was kann ich kochen?", `${re.length ? `<div><h2>Schon gekocht</h2><ul class="liste">${re.map(restZeile).join("")}</ul></div>` : ""}${l.length ? (weit ? "<p>Für keines deiner Rezepte ist fast alles da. Am nächsten kommen:</p>" : "") + teil("Alles da", (k) => !k.fehlt.length) + teil("Es fehlt nur wenig", (k) => k.fehlt.length > 0 && !weit) + (weit ? teil("Zum Einkaufen", () => true) : "") : `<p>${D.rezepte.length ? "Keines deiner Rezepte passt zu deinem Vorrat." : "Du hast noch keine Rezepte gespeichert."} Claude kann dir aus deinem Vorrat etwas Neues vorschlagen.</p>`}<button class="knopf zweit" data-tun="kochFragen">Claude nach neuen Ideen fragen</button>`);
 }
 // Rezepte: Was ist da, was fehlt?
 const vorratInfo = (r) => { const n = r.zutaten.filter((z) => deckung(z, D.vorrat).da.length).length; return n ? `${n} von ${r.zutaten.length} Zutaten im Vorrat` : ""; };
 const vorratHinweis = (z, f) => { const d = deckung(z, D.vorrat, f); return d.da.length ? `<small class="da">${d.reicht ? "im Vorrat" : d.unklar ? `im Vorrat: ${esc(d.da[0].name)}` : `im Vorrat, es fehlen noch ${esc(mengeText(d.rest, z.einheit))}`}</small>` : ""; };
-function abbuchenBlatt(r, portionen) {
-  S.abbuchen = verbrauchFuer(r.zutaten, D.vorrat, portionen / r.portionen);
-  oeffne("Vom Vorrat abbuchen", `<form data-form="abbuchen" class="stapel" style="gap:1rem"><p class="leise">Für ${portionenText(portionen)}. Entferne den Haken, wenn du etwas anderes verwendet hast.</p><ul class="liste">${S.abbuchen.map(({ id, n }) => { const x = D.vorrat.find((y) => y.id === id); return `<li class="artikel"><label><input type="checkbox" name="${esc(id)}" checked><span><span class="name">${esc(x.name)}</span><small>${x.n - n > 0.005 ? `danach noch ${n1(x.n - n)} ${x.packung ? `× ${esc(inhalt(x))}` : ""}` : "danach aufgebraucht"}</small></span></label><span class="wert">−${x.packung ? `${n0(n * x.packung)} ${x.einheit}` : n1(n)}</span></li>`; }).join("")}</ul><button class="knopf">Abbuchen</button></form>`);
-}
+const abbuchenZeilen = () => S.abbuchen.map(({ id, n }) => { const x = D.vorrat.find((y) => y.id === id); return `<li class="artikel"><label><input type="checkbox" name="${esc(id)}" checked><span><span class="name">${esc(x.name)}</span><small>${x.n - n > 0.005 ? `danach noch ${n1(x.n - n)} ${x.packung ? `× ${esc(inhalt(x))}` : ""}` : "danach aufgebraucht"}</small></span></label><span class="wert">−${x.packung ? `${n0(n * x.packung)} ${x.einheit}` : n1(n)}</span></li>`; }).join("");
 const vorratSchalter = (l) => { const x = l.code && D.vorrat.find((y) => !y.weg && y.n > 0 && y.code === l.code); return x && (x.packung || l.packung) ? `<label class="schalter">Vom Vorrat abziehen<input type="checkbox" switch name="abzug" value="${esc(x.id)}" ${D.vorratAbzug ? "checked" : ""}></label>` : ""; };
 
 function rezepteHtml() {
@@ -573,7 +571,7 @@ function zuletzt() {
   }
   return [...m.values()];
 }
-const lmZeile = (l, i) => `<li><button data-tun="waehlen" data-i="${i}"><span><span class="name">${esc(l.name)}</span><small>${l.vorlage ? "Favorit" : l.rezept ? "Dein Rezept" : `${l.marke ? esc(l.marke) + ", " : ""}${n0(l.kcal)} kcal pro 100 ${l.einheit}`}</small></span>${l.rezept || l.vorlage ? `<span class="wert">${n0(l.kcal)}</span>` : zeichen(ampelLebensmittel(l))}</button></li>`;
+const lmZeile = (l, i) => l.rest ? restZeile(l.rest) : `<li><button data-tun="waehlen" data-i="${i}"><span><span class="name">${esc(l.name)}</span><small>${l.vorlage ? "Favorit" : l.rezept ? "Dein Rezept" : `${l.marke ? esc(l.marke) + ", " : ""}${n0(l.kcal)} kcal pro 100 ${l.einheit}`}</small></span>${l.rezept || l.vorlage ? `<span class="wert">${n0(l.kcal)}</span>` : zeichen(ampelLebensmittel(l))}</button></li>`;
 
 function hinzuBlatt() {
   S.treffer = [];
@@ -587,7 +585,7 @@ function suchen(q) {
   const ziel = $("#ergebnis"), w = falten(q.trim()).split(/\s+/).filter(Boolean);
   if (!w.length) {
     const z = zuletzt();
-    const kopf = schnellHtml();
+    const re = resteDa(D.vorrat), kopf = (re.length ? `<h2>Reste zuerst</h2><ul class="liste" style="margin-bottom:1.25rem">${re.map(restZeile).join("")}</ul>` : "") + schnellHtml();
     ziel.innerHTML = kopf + (z.length ? `<h2>Zuletzt gegessen</h2><ul class="liste">${z.map((e) => `<li><button data-tun="nochmal" data-id="${esc(e.id)}"><span><span class="name">${esc(e.name)}</span>${e.menge ? `<small>${esc(e.menge)}</small>` : ""}</span><span class="wert">${n0(e.kcal)}</span></button></li>`).join("")}</ul>` : '<p class="leise">Rund 180 Grundnahrungsmittel sind auch ohne Internet dabei. Alles, was du scannst, kommt dazu.</p>');
     return;
   }
@@ -595,7 +593,8 @@ function suchen(q) {
   const rang = (l) => (falten(l.name).startsWith(w[0]) ? 0 : 1);
   const rz = D.rezepte.filter((r) => r.naehr).map((r) => ({ rezept: r, name: r.name, marke: "", kcal: r.naehr.kcal }));
   const vl = D.vorlagen.map((v) => ({ vorlage: v, name: v.name, marke: "", kcal: summe(v.eintraege).kcal }));
-  S.treffer = [...vl, ...rz, ...D.produkte, ...BASIS].filter(passt).sort((a, b) => rang(a) - rang(b)).slice(0, 25);
+  const re = resteDa(D.vorrat).map((x) => ({ rest: x, name: x.name, marke: "" }));
+  S.treffer = [...re, ...vl, ...rz, ...D.produkte, ...BASIS].filter(passt).sort((a, b) => rang(a) - rang(b)).slice(0, 25);
   ziel.innerHTML = `<ul class="liste">${S.treffer.map(lmZeile).join("")}</ul>${S.treffer.length ? "" : '<p class="leise">Auf dem Gerät nicht gefunden.</p>'}<div id="online"><button class="knopf zweit" style="margin-top:.75rem" data-tun="onlineSuche">Online nach „${esc(q.trim())}“ suchen</button></div>`;
 }
 async function holen(urls) {
@@ -631,8 +630,53 @@ function portionBlatt(l, eintrag) {
     <button class="knopf">${eintrag && !eintrag.offen ? "Speichern" : "Eintragen"}</button>${eintrag ? '<button type="button" class="knopf text" data-tun="loeschen">Eintrag löschen</button>' : ""}</form>`);
   rechnen(); $("#menge").addEventListener("input", rechnen); $("#stueck").addEventListener("input", rechnen);
 }
-function rezeptPortionBlatt(r, eintrag) {
-  S.wahl = { r, eintrag };
+/* ---------- Reste ---------- */
+const restRezept = (x) => D.rezepte.find((r) => r.name.toLowerCase() === x.rest.toLowerCase());
+const restZeile = (x) => { const r = restRezept(x); return `<li><button data-tun="restOeffnen" data-id="${esc(x.id)}"><span><span class="name">${esc(x.name)}</span><small class="${x.mhd && x.mhd <= plusTage(tag(), 1) ? "bald" : ""}">${portionenText(x.n)} ${x.kategorie === TK ? "eingefroren" : "im Kühlschrank"}${x.mhd ? `, bis ${kurzesDatum(x.mhd)}` : ""}</small></span>${r?.naehr ? `<span class="wert">${n0(r.naehr.kcal)}</span>` : ""}</button></li>`; };
+function restBlatt(x) {
+  S.wahl = { rest: x }; const r = restRezept(x), tk = x.kategorie === TK, alt = x.mhd && x.mhd < tag();
+  oeffne(x.name, `<p class="leise">${portionenText(x.n)} ${tk ? "eingefroren" : "im Kühlschrank"}${x.mhd ? `, ${x.ch.length > 1 ? "die älteste " : ""}bis ${kurzesDatum(x.mhd)}` : ""}${r?.naehr ? `. ${n0(r.naehr.kcal)} kcal pro Portion` : ""}</p>${alt ? `<p class="fehler">Das Datum ist vorbei. ${tk ? "Prüfe die Qualität vor dem Essen." : "Iss davon besser nichts mehr. Am Geruch lässt sich das nicht sicher erkennen."}</p>` : ""}
+    <div class="stapel"><button class="knopf${alt && !tk ? " zweit" : ""}" data-tun="restEssen">Portion ins Tagebuch</button><button class="knopf zweit" data-tun="restWeg">${alt ? "Eine Portion ausbuchen" : "Jemand anderes hat eine gegessen"}</button>${alt && !tk ? "" : `<button class="knopf zweit" data-tun="restUmlagern">${tk ? "Auftauen" : "Einfrieren"}</button>`}<button class="knopf text" data-tun="restBearbeiten">Anzahl oder Datum ändern</button></div>`);
+}
+async function restAb(x, n, text = `${x.name} eingetragen`) {
+  await sichern(vorratAenderung(x, -n)); const y = D.vorrat.find((z) => z.id === x.id);
+  melde(y.n > 0 ? `${text}, noch ${portionenText(y.n)}` : `${text}. Das war die letzte Portion`);
+}
+function umlagernBlatt(x) { const tk = x.kategorie === TK; oeffne(tk ? "Auftauen" : "Einfrieren", `<form data-form="umlagern" class="stapel" style="gap:1rem"><div class="feld"><label for="nkUm">Wie viele Portionen?</label>${stepper("nkUm", tk ? 1 : x.n)}</div>${tk ? '<p class="leise klein">Im Kühlschrank auftauen und bis zum nächsten Tag essen.</p>' : ""}<p class="fehler" role="alert" hidden></p><button class="knopf">${tk ? "Auftauen" : "Einfrieren"}</button></form>`); }
+async function umlagern(x, wunsch) {
+  const n = Math.min(wunsch, x.n), ziel = x.kategorie === TK ? KUEHL : TK, mhd = restBis(null, ziel, tag()), weg = { ...vorratArtikel(gebucht(x, -n, tag())), v: x.v };
+  zu(); await sichern([["vorrat", "put", weg], ["vorrat", "put", { ...restDazu(D.vorrat, x.rest, ziel, n, mhd, neueId, tag()) }]]);
+  melde(`${portionenText(n)} ${ziel === TK ? "eingefroren" : "im Kühlschrank"}, bis ${kurzesDatum(mhd)}`);
+}
+// Nach dem Kochen: eigene Portion, Reste und verbrauchte Zutaten in einem Schritt
+function nachKochenBlatt(r, portionen, plan = null) {
+  const andere = Math.min(D.mitesser || 0, Math.max(0, portionen - 1)); S.abbuchen = verbrauchFuer(r.zutaten, D.vorrat, portionen / r.portionen);
+  S.wahl = { r, portionen, plan }; const feld = (id, t, v) => `<div class="nkzeile"><label for="${id}">${t}</label>${stepper(id, v)}</div>`;
+  oeffne(r.name, `<form data-form="nachKochen" class="stapel" style="gap:1rem"><p class="leise">Du hast ${portionenText(portionen)} gekocht.</p>
+    <div class="karte"><h3>Gegessen</h3>${feld("nkDu", "Du", 1)}${feld("nkAndere", "Andere", andere)}</div>
+    <div class="karte"><h3>Übrig</h3>${feld("nkKuehl", "Kühlschrank", Math.max(0, portionen - 1 - andere))}${feld("nkTk", "Eingefroren", 0)}<p class="leise klein" id="nkHinweis"></p></div>
+    ${mzWahl(S.mahlzeit)}
+    ${S.abbuchen.length ? `<details class="karte"><summary>${S.abbuchen.length === 1 ? "1 Zutat" : `${S.abbuchen.length} Zutaten`} vom Vorrat abbuchen${icon("rechts")}</summary><ul class="liste">${abbuchenZeilen()}</ul></details>` : ""}
+    <p class="fehler" role="alert" hidden></p><button class="knopf">Speichern</button></form>`);
+  const w = (id) => eingabe($("#" + id).value) || 0, hinweis = () => { const k = w("nkKuehl"), t = restTage(r); $("#nkHinweis").textContent = k ? `Im Kühlschrank bis ${kurzesDatum(restBis(r, KUEHL, S.datum))}.${t === 1 ? " Reis und Pilze solltest du am nächsten Tag aufbrauchen." : ""}${k > 2 ? " Friere ein, was du bis dahin nicht isst." : ""}` : ""; };
+  for (const id of ["nkDu", "nkAndere", "nkTk"]) $("#" + id).addEventListener("input", () => { $("#nkKuehl").value = feldwert(Math.max(0, Math.round((portionen - w("nkDu") - w("nkAndere") - w("nkTk")) * 100) / 100)) || "0"; hinweis(); });
+  $("#nkKuehl").addEventListener("input", hinweis); for (const i of blatt.querySelectorAll(".nkzeile input")) if (!i.value) i.value = "0"; hinweis();
+}
+async function nachKochenSpeichern(f) {
+  const { r, plan } = S.wahl, w = (id) => eingabe($("#" + id).value || "0"), du = w("nkDu"), andere = w("nkAndere"), k = w("nkKuehl"), g = w("nkTk");
+  if (![du, andere, k, g].every((x) => x >= 0 && x <= 50)) return zeigFehler(f, "Prüfe die Anzahl der Portionen.");
+  const ab = [...f.querySelectorAll("details input:checked")].map((i) => D.vorrat.find((x) => x.id === i.name)).flatMap((x) => vorratAenderung(x, -S.abbuchen.find((y) => y.id === x.id).n));
+  const na = plan?.naehr || r.naehr, e = na && du > 0 ? { ...rezeptEintrag({ ...r, naehr: na }, du), id: neueId(), datum: S.datum, mahlzeit: S.mahlzeit, erstellt: Date.now() } : null;
+  const reste = [[k, KUEHL], [g, TK]].filter(([n]) => n > 0).map(([n, ort]) => ["vorrat", "put", restDazu(D.vorrat, r.name, ort, n, restBis(r, ort, S.datum), neueId, tag())]);
+  const ae = [...ab, ...reste, ...(e ? [["eintraege", "put", e]] : []), ...(plan ? [["plan", "put", { ...plan, gegessen: true }]] : [])];
+  // Rückgängig stellt jeden geänderten Eintrag wieder her
+  const t = () => Date.now(), zurueck = ae.map(([s, , x]) => { const alt = D[s].find((y) => y.id === x.id); return s === "eintraege" ? [s, "del", x.id] : s === "plan" ? [s, "put", plan] : [s, "put", alt || { ...x, weg: true }]; });
+  zu(); D.mitesser = andere || null; await DB.kvSetzen("mitesser", D.mitesser); await sichern(ae);
+  melde([e && "Eingetragen", k + g > 0 && `${portionenText(k + g)} aufgehoben`].filter(Boolean).join(", ") || "Gespeichert", "Rückgängig", () => sichern(zurueck.map(([s, a, x]) => (s === "vorrat" || s === "liste" ? [s, a, { ...x, t: t() }] : [s, a, x]))));
+}
+
+function rezeptPortionBlatt(r, eintrag, restVon = null) {
+  S.restVon = restVon; S.wahl = { r, eintrag };
   oeffne(r.name, `<form data-form="rezeptPortion" class="stapel" style="gap:1rem"><div class="feld"><label for="anzahl">Wie viele Portionen?</label>${stepper("anzahl", eintrag?.anzahl ?? 1)}</div>
     <div class="chips">${[0.5, 1, 1.5, 2].map((n) => `<button type="button" class="chip" data-tun="anzahl" data-n="${n}">${mengeText(n, "")}</button>`).join("")}</div>
     <div class="rechnung" id="rechnung"></div>${mzWahl(S.mahlzeit)}<button class="knopf">${eintrag ? "Speichern" : "Eintragen"}</button>${eintrag ? '<button type="button" class="knopf text" data-tun="loeschen">Eintrag löschen</button>' : ""}</form>`);
@@ -643,8 +687,11 @@ function rezeptRechnen() {
   $("#rechnung").innerHTML = `<b class="zahl">${n0(p.kcal)} kcal</b><span class="leise zahl klein">Eiweiß ${n1(p.eiweiss)} g, KH ${n1(p.kohlenhydrate)} g, Fett ${n1(p.fett)} g</span>`;
 }
 function kochModus(r, portionen) {
-  const abbuchbar = (x, p) => verbrauchFuer(x.zutaten, D.vorrat, p / x.portionen).length > 0;
-  Kochen.oeffnen(r, portionen, { push: !!D.push?.aktiv, zu: zeigen, vorrat: (x, p, nurFragen) => (nurFragen ? abbuchbar(x, p) : abbuchenBlatt(x, p)), eintragen: (x, p) => { S.datum = tag(); S.mahlzeit = mahlzeitNachUhr(); S.nachKochen = abbuchbar(x, p) ? [x, p] : null; rezeptPortionBlatt(x); } });
+  Kochen.oeffnen(r, portionen, { push: !!D.push?.aktiv, zu: zeigen, eintragen: (x, p) => {
+    // Gehört das Gekochte zu einer heute geplanten Mahlzeit, gilt sie danach als gegessen
+    const pl = D.plan.find((y) => y.datum === tag() && !y.gegessen && y.portionen > 0 && rezeptZu(y, D.rezepte)?.id === x.id);
+    S.datum = tag(); S.mahlzeit = pl?.mahlzeit || mahlzeitNachUhr(); nachKochenBlatt(x, p, pl);
+  } });
 }
 function ampelBlatt() {
   const d = S.datum, am = ampelAm(d);
@@ -659,7 +706,7 @@ function rechnen() {
 const nf = (k, l, v, pflicht) => `<label class="feld">${l}<input name="${k}" type="text" inputmode="decimal" autocomplete="off" value="${feldwert(v)}" ${pflicht ? "required" : ""}></label>`;
 
 function selbstBlatt(eintrag) {
-  S.wahl = { eintrag };
+  S.restVon = null; S.wahl = { eintrag };
   const e = eintrag || {}, name = e.offen ? "" : e.name ?? $("#suche")?.value ?? "";
   oeffne(eintrag ? "Eintrag bearbeiten" : "Selbst eingeben", `<form data-form="selbst" class="stapel" style="gap:1rem">
     <label class="feld">Was hast du gegessen?<input name="name" required maxlength="120" autocomplete="off" value="${esc(name)}"></label>
@@ -855,6 +902,7 @@ const TUN = {
   mz: (b) => { S.mahlzeit = b.dataset.mz; b.parentNode.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b)); },
   schritt: (b) => {
     const f = $("#" + b.dataset.ziel), v = eingabe(f.value) || 0, d = +b.dataset.d;
+    if (b.dataset.ziel.startsWith("nk")) { f.value = feldwert(d > 0 ? Math.min(50, v < 1 ? 1 : Math.floor(v) + 1) : b.dataset.ziel === "nkDu" && v === 1 ? 0.5 : Math.max(0, Math.ceil(v) - 1)); if (f.value === "") f.value = "0"; f.dispatchEvent(new Event("input", { bubbles: true })); return; }
     if (b.dataset.ziel.startsWith("ch")) { f.value = feldwert(Math.max(0, Math.min(999, d > 0 ? Math.floor(v) + 1 : Math.ceil(v) - 1))); return; }
     f.value = feldwert(d > 0 ? (v < 1 ? 1 : Math.min(99, Math.floor(v) + 1)) : v <= 1 ? 0.5 : Math.ceil(v) - 1); f.dispatchEvent(new Event("input"));
   },
@@ -880,8 +928,12 @@ const TUN = {
     const p = S.wahl.plan, r = rezeptZu(p, D.rezepte), n = planNaehr(p, D.rezepte);
     S.datum = p.datum > tag() ? tag() : p.datum; S.mahlzeit = p.mahlzeit;
     if (!n) { selbstBlatt(); $("[name=name]", blatt).value = p.name; return; }
+    const rest = p.portionen === 0 ? resteDa(D.vorrat, r?.name || p.rezept || p.name)[0] : null;
+    if (r && p.portionen - 1 - (D.mitesser || 0) > 0) return nachKochenBlatt(r, p.portionen, p);
     zu(); const e = r?.naehr && !p.naehr ? rezeptEintrag(r, 1) : { name: p.name, menge: "1 Portion", ...n };
-    await sichern([["eintraege", "put", { ...e, id: neueId(), datum: S.datum, mahlzeit: p.mahlzeit, erstellt: Date.now() }], ["plan", "put", { ...p, gegessen: true }]]); melde(`${p.name} eingetragen`);
+    await sichern([["eintraege", "put", { ...e, id: neueId(), datum: S.datum, mahlzeit: p.mahlzeit, erstellt: Date.now() }], ["plan", "put", { ...p, gegessen: true }]]);
+    if (rest) return restAb(rest, 1);
+    melde(`${p.name} eingetragen`);
   },
   terminAlle: (b) => { const l = [...document.querySelectorAll("[data-form=termin] [name=a]")], an = !l.some((x) => x.checked); for (const x of l) x.checked = an; b.textContent = an ? "Alle abwählen" : "Alle auswählen"; },
   planRezept: () => { const p = S.wahl.plan, r = rezeptZu(p, D.rezepte); zu(); S.vonPlan = { tab: S.tab, y: scrollY }; S.rezept = r.id; S.portionen = p.portionen || r.portionen; wechseln("rezept"); },
@@ -923,6 +975,11 @@ const TUN = {
     zuletztPlus = null; zu(); if (ae.length) { await sichern(ae); melde("Haltbarkeit gespeichert"); }
   },
   kochIdeen: kochBlatt,
+  restOeffnen: (b) => restBlatt(D.vorrat.find((x) => x.id === b.dataset.id)),
+  restEssen: () => { const x = S.wahl.rest, r = restRezept(x); if (S.tab !== "heute") S.datum = tag(); S.mahlzeit = S.mahlzeit && S.tab === "heute" ? S.mahlzeit : mahlzeitNachUhr(); if (r?.naehr) return rezeptPortionBlatt(r, null, x.id); selbstBlatt(); S.restVon = x.id; $("[name=name]", blatt).value = x.name; },
+  restWeg: async () => { const x = S.wahl.rest; zu(); await restAb(x, 1, "Eine Portion ausgebucht"); },
+  restUmlagern: () => { const x = S.wahl.rest; return x.n > 1 ? umlagernBlatt(x) : umlagern(x, x.n); },
+  restBearbeiten: () => vorratBlatt(S.wahl.rest),
   kochRezept: (b) => { zu(); TUN.rezept(b); },
   kochFehlt: async (b) => { const k = S.kochbar[+b.dataset.i], l = k.fehlt.filter((z) => !aufListe({ name: z.name }, D.liste)); zu(); if (l.length) await zutatenDazu(l.map((z) => ({ name: z.name, menge: mengeText(z.menge, z.einheit) }))); melde(l.length ? `${l.map((z) => z.name).join(", ")} auf der Einkaufsliste` : "Steht schon auf der Liste"); },
   kochFragen: () => { zu(); return kopieren(kochAnfrage({ heute: tag(), vorrat: D.vorrat, rezepte: D.rezepte, ziele: D.ziele, eintraege: D.eintraege }), "Kopiert. Füge es in deinem Claude-Projekt ein."); },
@@ -987,7 +1044,7 @@ document.addEventListener("click", (e) => {
   const aw = e.target.closest("[data-artikelweg]"); if (aw) return listeAendern(aw.dataset.artikelweg, { weg: true });
   const vb = e.target.closest("[data-vorratbuchen]"); if (vb) return vorratBuchen(D.vorrat.find((x) => x.id === vb.dataset.vorratbuchen), +vb.dataset.d);
   const vk = e.target.closest("[data-vorratkaufen]"); if (vk) return vorratKaufen(D.vorrat.find((x) => x.id === vk.dataset.vorratkaufen));
-  const vz = e.target.closest("[data-vorrat]"); if (vz) return vorratBlatt(D.vorrat.find((x) => x.id === vz.dataset.vorrat));
+  const vz = e.target.closest("[data-vorrat]"); if (vz) { const x = D.vorrat.find((y) => y.id === vz.dataset.vorrat); return x.rest ? restBlatt(x) : vorratBlatt(x); }
   const te = e.target.closest("[data-termin]"); if (te) return terminBlatt(te.dataset.termin);
   if (e.target.closest("[data-einraeumen]")) return einraeumenJetzt();
   if (e.target.closest("[data-fertigweg]")) return sichern(D.liste.filter((x) => x.ok && !x.weg).map((x) => ["liste", "put", { ...x, weg: true, t: Date.now() }]));
@@ -999,6 +1056,8 @@ document.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key ==
 
 const zeigFehler = (f, t) => { const p = $(".fehler", f); p.textContent = t; p.hidden = false; p.scrollIntoView({ block: "nearest" }); };
 const FORM = {
+  umlagern: async (f) => { const n = eingabe($("#nkUm").value); if (!(n > 0)) return zeigFehler(f, "Gib mindestens eine Portion an."); await umlagern(S.wahl.rest, n); },
+  nachKochen: nachKochenSpeichern,
   termin: async (f, d) => { const l = [...f.querySelectorAll("[name=a]:checked")].map((x) => D.liste.find((y) => y.id === x.value)).filter(Boolean); zu(); if (!l.length) return; await sichern(l.map((x) => ["liste", "put", { ...x, am: d.datum || "", t: Date.now() }])); melde("Verschoben", "Rückgängig", () => sichern(l.map((x) => ["liste", "put", { ...x, t: Date.now() }]))); },
   budget: async (f, d) => { const v = d.betrag.trim() ? eingabe(d.betrag) : null; if (v !== null && !(v > 0 && v <= 100000)) return zeigFehler(f, "Gib einen Betrag über 0 ein."); D.budget = v; await DB.kvSetzen("budget", v); zu(); zeigen(); melde(v ? "Budget gespeichert" : "Budget entfernt"); },
   ausgabe: async (f, d) => {
@@ -1041,7 +1100,6 @@ const FORM = {
     if (n < alt.n) x = { ...x, v: [...(alt.v || []), tag()] };
     const scan = S.wahl.danach; zu(); await sichern([["vorrat", "put", x], ...(n < alt.n ? unterMindest(x) : [])]); if (scan) scannen(scan); else melde("Gespeichert");
   },
-  abbuchen: async (f) => { const w = [...f.querySelectorAll("input:checked")].map((i) => D.vorrat.find((x) => x.id === i.name)); zu(); const ae = w.flatMap((x) => vorratAenderung(x, -S.abbuchen.find((y) => y.id === x.id).n)); await sichern(ae); melde(w.length ? `${w.length} Artikel abgebucht` : "Nichts abgebucht"); },
   serverCode: async (f, d) => {
     if (S.codeNeu && d.code.length < 8) return zeigFehler(f, "Der Code braucht mindestens 8 Zeichen.");
     if (S.codeNeu && d.code !== d.code2) return zeigFehler(f, "Die beiden Codes sind nicht gleich.");
@@ -1073,7 +1131,9 @@ const FORM = {
     const n = eingabe($("#anzahl").value); if (!(n > 0 && n <= 20)) return;
     const { r, eintrag: a } = S.wahl; zu();
     await sichern([["eintraege", "put", { ...rezeptEintrag(r, n), id: a?.id || neueId(), datum: a?.datum || S.datum, mahlzeit: S.mahlzeit, erstellt: a?.erstellt || Date.now() }]]);
-    if (S.nachKochen && !a) { const k = S.nachKochen; S.nachKochen = null; melde(`${r.name} eingetragen`, "Vorrat abbuchen", () => abbuchenBlatt(...k)); } else melde(`${r.name} ${a ? "gespeichert" : "eingetragen"}`);
+    const rest = !a && S.restVon && D.vorrat.find((x) => x.id === S.restVon); S.restVon = null;
+    if (rest) return restAb(rest, n);
+    melde(`${r.name} ${a ? "gespeichert" : "eingetragen"}`);
   },
   portion: async (f) => {
     const g = eingabe($("#menge").value), n = eingabe($("#stueck").value);
@@ -1092,6 +1152,7 @@ const FORM = {
     if (!d.name.trim() || !(kcal >= 0 && kcal <= 10000)) return zeigFehler(f, "Gib einen Namen und Kalorien zwischen 0 und 10.000 ein.");
     const a = S.wahl.eintrag; zu();
     await sichern([["eintraege", "put", { id: a?.id || neueId(), datum: a?.datum || S.datum, mahlzeit: S.mahlzeit, name: d.name.trim(), menge: d.menge.trim(), kcal: Math.round(kcal), eiweiss: w("eiweiss"), kohlenhydrate: w("kohlenhydrate"), fett: w("fett"), erstellt: a?.erstellt || Date.now(), quelle: a?.quelle }]]);
+    const rest = !a && S.restVon && D.vorrat.find((x) => x.id === S.restVon); S.restVon = null; if (rest) return restAb(rest, 1);
     melde(a ? "Gespeichert" : `${d.name.trim()} eingetragen`);
   },
   produkt: async (f, d) => {

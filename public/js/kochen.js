@@ -62,7 +62,7 @@ function zeichnen(richtung = 0) {
   dlg.innerHTML = `<div class="koch"><header><p><b>${esc(R.name)}</b><span>${ende ? "Alles erledigt" : `Schritt ${i + 1} von ${n}`}</span></p><button class="chip" data-koch="zu">Schließen</button></header>
     <div class="fortschritt" aria-hidden="true">${balken}</div>
     <div class="kochtext" tabindex="-1">${ende
-      ? `<div class="geschafft"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="28"/><path d="M20 33l8.500 8.500L45 24" pathLength="1"/></svg></div><h2>Guten Appetit!</h2><p>${R.naehr ? "Trag deine Portion gleich ins Tagebuch ein." : "Dein Essen ist fertig."}</p>${R.naehr ? '<button class="knopf" data-koch="eintragen">Portion eintragen</button>' : ""}${opt.vorrat?.(R, Z.portionen, true) ? '<button class="knopf zweit" data-koch="vorrat">Zutaten vom Vorrat abbuchen</button>' : ""}`
+      ? `<div class="geschafft"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="28"/><path d="M20 33l8.500 8.500L45 24" pathLength="1"/></svg></div><h2>Guten Appetit!</h2><p>${R.naehr ? "Trag deine Portion ein und heb auf, was übrig ist." : "Heb auf, was übrig ist."}</p><button class="knopf" data-koch="eintragen">Portionen und Reste eintragen</button>`
       : `${s.titel ? `<h2>${esc(s.titel)}</h2>` : ""}<p>${schrittTeile(R, s, f).map((t) => (t.zutat ? `<strong>${esc(t.zutat)}</strong>` : esc(t.text))).join("")}</p>
         ${zu.length ? `<ul class="bereit" aria-label="Zutaten für diesen Schritt">${zu.map((z) => `<li><span>${esc(z.name)}</span><b>${esc(mengeText(z.menge == null ? null : z.menge * f, z.einheit))}</b></li>`).join("")}</ul>` : ""}
         ${s.timer && !laeuft ? `<button class="knopf zweit" data-koch="timer">Timer starten: ${dauerText(s.timer)}</button>${opt.push ? "" : '<p class="hinweis">Lass die App offen, damit du den Timer hörst.</p>'}` : ""}`}</div>
@@ -91,7 +91,6 @@ const TUN = {
   },
   timerWeg: (b) => { Z.timer = Z.timer.filter((t) => t.id !== b.dataset.id); timerMelden(b.dataset.id, null); merken(); zeichnen(); },
   fertig: () => { Z.timer.forEach((t) => timerMelden(t.id, null)); Z = null; merken(); schliessen(); },
-  vorrat: () => { const r = R, p = Z.portionen, w = opt.vorrat; TUN.fertig(); w(r, p); },
   eintragen: () => { const r = R, p = Z.portionen, w = opt.eintragen; TUN.fertig(); w(r, p); },
 };
 dlg.addEventListener("click", (e) => { const b = e.target.closest("[data-koch]"); if (b && !b.disabled) TUN[b.dataset.koch](b); });

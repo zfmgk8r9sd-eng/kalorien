@@ -19,7 +19,7 @@ export function vorratArtikel(x, jetzt = Date.now()) {
   if (!name || !/^[a-z0-9]{4,12}$/.test(x.id)) return null;
   // Artikel ohne Chargen stammen aus älteren Versionen oder sind neu
   const ch = Array.isArray(x.ch) ? x.ch.map((c) => ({ n: Number(c?.n) > 0 ? Math.min(999, Number(c.n)) : 0, mhd: datum(c?.mhd) })) : [{ n: n > 0 && n <= 999 ? n : 0, mhd: datum(x.mhd) }];
-  return { id: x.id, name, code: /^\d{6,14}$/.test(x.code || "") ? x.code : "", ...ausCh(ch), packung: packung > 0 && packung <= 50000 ? rund(packung) : null, einheit: ["g", "ml", "Stück"].includes(x.einheit) ? x.einheit : "g", kategorie: kategorieVon(kurz(x.kategorie, 40), name), min: min > 0 && min <= 99 ? Math.round(min) : 0, laden: kurz(x.laden, 40), v: (Array.isArray(x.v) ? x.v : []).map(datum).filter(Boolean).slice(-40), weg: !!x.weg, t: Math.min(Number(x.t) || 0, jetzt) };
+  return { id: x.id, name, code: /^\d{6,14}$/.test(x.code || "") ? x.code : "", ...ausCh(ch), packung: packung > 0 && packung <= 50000 ? rund(packung) : null, einheit: ["g", "ml", "Stück"].includes(x.einheit) ? x.einheit : "g", kategorie: kategorieVon(kurz(x.kategorie, 40), name), min: min > 0 && min <= 99 ? Math.round(min) : 0, rest: kurz(x.rest, 120), laden: kurz(x.laden, 40), v: (Array.isArray(x.v) ? x.v : []).map(datum).filter(Boolean).slice(-40), weg: !!x.weg, t: Math.min(Number(x.t) || 0, jetzt) };
 }
 export const vorratMergen = (a, b, jetzt) => mergen(a, b, jetzt, vorratArtikel);
 const chargen = (x) => (Array.isArray(x.ch) ? x.ch : [{ n: x.n || 0, mhd: x.mhd || "" }]);
@@ -53,6 +53,17 @@ export const baldAb = (l, heute, tage = 7) => l.filter((x) => !x.weg && x.n > 0 
 export const nachkauf = (x) => ({ name: x.name, menge: [Math.max(1, Math.ceil(x.min - x.n)) > 1 ? `${Math.ceil(x.min - x.n)} ×` : "", inhalt(x)].filter(Boolean).join(" ").replace(/ ×$/, " Stück"), kategorie: x.kategorie, laden: x.laden, code: x.code });
 export const aufListe = (x, liste) => liste.some((y) => !y.weg && !y.ok && ((x.code && y.code === x.code) || y.name.toLowerCase() === x.name.toLowerCase()));
 
+/* ---------- Reste: fertige Portionen, rest = Name des Rezepts, n = Portionen ---------- */
+export const KUEHL = "Reste im Kühlschrank", TK = "Eingefrorene Reste";
+// Richtwerte von BfR und Verbraucherzentralen: Gekochtes zwei bis drei Tage, Reis und Pilze nur bis zum nächsten Tag
+export const restTage = (r) => (r.zutaten.some((z) => /(^|[^a-zäöü])reis($|[^a-zäöü])|\wreis$|pilz|champignon/i.test(z.name)) ? 1 : 2);
+export const restBis = (r, ort, von) => plus(von, ort === TK ? 90 : r ? restTage(r) : 1);
+export function restDazu(vorrat, name, ort, n, mhd, neueId, heute, t = Date.now()) {
+  const da = vorrat.find((x) => !x.weg && x.kategorie === ort && x.rest.toLowerCase() === name.toLowerCase());
+  return vorratArtikel(gebucht(da || { id: neueId(), name, rest: name, kategorie: ort, n: 0, ch: [], v: [] }, n, heute, t, mhd), t);
+}
+export const resteDa = (vorrat, name = "") => vorrat.filter((x) => !x.weg && x.rest && x.n > 0 && (!name || x.rest.toLowerCase() === name.toLowerCase())).sort((a, b) => (a.kategorie === TK) - (b.kategorie === TK) || (a.mhd || "9").localeCompare(b.mhd || "9"));
+
 /* ---------- Mengen und Namen ---------- */
 // "2 × 500 g", "1 kg", "3 Stück", "2 Packungen" -> Anzahl und Packungsinhalt
 export function mengeLesen(s) {
@@ -83,7 +94,7 @@ export function passt(zutat, name) {
   const w = woerter(zutat.split(",")[0]).filter((x) => !["und", "oder", "frische", "frischer", "frisches"].includes(x.toLowerCase())), h = w.at(-1);
   return !!h && woerter(name).some((x) => stamm(x) === stamm(h));
 }
-export const imVorrat = (zutat, vorrat) => vorrat.filter((x) => !x.weg && x.n > 0 && passt(zutat, x.name)).sort((a, b) => (a.mhd || "9").localeCompare(b.mhd || "9"));
+export const imVorrat = (zutat, vorrat) => vorrat.filter((x) => !x.weg && !x.rest && x.n > 0 && passt(zutat, x.name)).sort((a, b) => (a.mhd || "9").localeCompare(b.mhd || "9"));
 const UMRECHNEN = { g: ["g", 1], kg: ["g", 1000], ml: ["ml", 1], cl: ["ml", 10], dl: ["ml", 100], l: ["ml", 1000] };
 // Wie viel des Bedarfs deckt der Vorrat? rest = null heisst: reicht (auch bei Löffelmassen und Prisen)
 export function deckung(z, vorrat, faktor = 1) {
@@ -138,7 +149,7 @@ export function kochbar(rezepte, vorrat, heute) {
 export function einraeumen(liste, vorrat, neueId, t = Date.now()) {
   const v = new Map(vorrat.map((x) => [x.id, x])), neu = new Set();
   for (const a of liste.filter((x) => x.ok && !x.weg)) {
-    const m = mengeLesen(a.menge), da = [...v.values()].find((x) => !x.weg && ((a.code && x.code === a.code) || x.name.toLowerCase() === a.name.toLowerCase()));
+    const m = mengeLesen(a.menge), da = [...v.values()].find((x) => !x.weg && !x.rest && ((a.code && x.code === a.code) || x.name.toLowerCase() === a.name.toLowerCase()));
     const passtPackung = da && (!m.packung || !da.packung || (da.einheit === m.einheit && da.packung === m.packung));
     if (da && (passtPackung || (da.packung && da.einheit === m.einheit))) { const n = passtPackung ? m.n : (m.n * m.packung) / da.packung; v.set(da.id, { ...gebucht(da, n, "", t), packung: da.packung || m.packung, einheit: da.packung ? da.einheit : m.einheit }); neu.add(da.id); }
     else { const id = neueId(); v.set(id, vorratArtikel({ id, name: a.name, code: a.code, n: m.n, packung: m.packung, einheit: m.einheit, kategorie: a.kategorie, laden: a.laden, t }, t)); neu.add(id); }
@@ -150,11 +161,11 @@ export function einraeumen(liste, vorrat, neueId, t = Date.now()) {
 const zeile = (x, heute, liste) => {
   const mit = x.n > 0 ? x.ch.filter((c) => c.mhd) : [], eins = mit.length === 1 && x.ch.length === 1;
   const ab = mit.slice(0, 3).map((c) => `<span class="${c.mhd <= plus(heute, 7) ? "bald" : ""}">${eins ? "" : `${zf.format(c.n)} `}${c.mhd < heute ? "abgelaufen am" : eins ? "haltbar bis" : "bis"} ${kurzDatum(c.mhd)}</span>`).join(", ") + (mit.length > 3 ? " …" : "");
-  const info = [inhalt(x) && esc(inhalt(x)), ab, x.min && x.n < x.min ? "unter Mindestbestand" : ""].filter(Boolean).join(", ");
+  const info = [x.rest && (x.n === 1 ? "Portion" : "Portionen"), inhalt(x) && esc(inhalt(x)), ab, x.min && x.n < x.min ? "unter Mindestbestand" : ""].filter(Boolean).join(", ");
   return `<li class="vorrat"><button data-vorrat="${esc(x.id)}"><span><span class="name">${esc(x.name)}</span>${info ? `<small>${info}</small>` : ""}</span></button>${x.n > 0 ? `<div class="stepper klein"><button data-vorratbuchen="${esc(x.id)}" data-d="-1" aria-label="${esc(x.name)}: eine Packung ausbuchen">−</button><b>${zf.format(x.n)}</b><button data-vorratbuchen="${esc(x.id)}" data-d="1" aria-label="${esc(x.name)}: eine Packung einbuchen">+</button></div>` : aufListe(x, liste) ? '<span class="leise klein">auf der Liste</span>' : `<button class="chip" data-vorratkaufen="${esc(x.id)}">Auf die Liste</button>`}</li>`;
 };
 export function vorratHtml(vorrat, liste, heute, suche = "") {
-  const q = suche.toLowerCase().trim(), l = vorrat.filter((x) => !x.weg && (!q || x.name.toLowerCase().includes(q))).sort((a, b) => a.name.localeCompare(b.name, "de")), da = l.filter((x) => x.n > 0), leer = l.filter((x) => x.n <= 0), bald = baldAb(da, heute);
+  const q = suche.toLowerCase().trim(), l = vorrat.filter((x) => !x.weg && (!q || x.name.toLowerCase().includes(q))).sort((a, b) => a.name.localeCompare(b.name, "de")), da = l.filter((x) => x.n > 0), leer = l.filter((x) => x.n <= 0 && !x.rest), bald = baldAb(da, heute);
   const teil = (titel, x, zahl) => `<section class="mahlzeit"><header><h2>${esc(titel)}</h2>${zahl ? `<span class="leise klein">${x.length}</span>` : ""}</header><ul class="liste">${x.map((y) => zeile(y, heute, liste)).join("")}</ul></section>`;
   return (bald.length ? teil("Zuerst aufbrauchen", bald) : "") + kategorien(da.filter((x) => !bald.includes(x))).sort((a, b) => a[0].localeCompare(b[0], "de")).map(([k, x]) => teil(k, x, true)).join("") + (leer.length ? teil("Aufgebraucht", leer) : "");
 }
