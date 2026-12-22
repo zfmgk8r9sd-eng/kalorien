@@ -2,20 +2,11 @@ import { ampelKcal, form } from "./ampel.js";
 import { summe, zieleAm } from "./logik.js";
 import { datumText, esc, n0, n1, plusTage } from "./util.js";
 
-// Signatur der App: Der Tag als Strichcode. Je mehr gegessen, desto mehr Striche sind gedruckt.
-export function strichcode(datum, anteil, text) {
-  let s = [...datum].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
-  const zufall = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
-  const W = 340, H = 74, grenze = Math.min(1, anteil) * W;
-  let x = 0, an = "", aus = "";
-  while (x < W) {
-    const b = Math.min(1.6 + Math.floor(zufall() * 4) * 1.5, W - x);
-    const voll = Math.max(0, Math.min(b, grenze - x));
-    if (voll > 0) an += `<rect x="${x.toFixed(1)}" y="0" width="${voll.toFixed(1)}" height="${H}"/>`;
-    if (voll < b) aus += `<rect x="${(x + voll).toFixed(1)}" y="0" width="${(b - voll).toFixed(1)}" height="${H}"/>`;
-    x += b + 1.5 + Math.floor(zufall() * 3) * 1.3;
-  }
-  return `<svg class="strichcode" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(text)}"><g class="aus">${aus}</g><g class="an">${an}</g></svg>`;
+// Fortschrittsring wie in der Fitness-App. Startet beim letzten Stand, damit die Veränderung sichtbar wächst.
+const UM = 2 * Math.PI * 70;
+export const ringStand = (anteil) => (UM * (1 - Math.min(1, Math.max(0, anteil)))).toFixed(1);
+export function ring(anteil, von, text) {
+  return `<svg viewBox="0 0 164 164" role="img" aria-label="${esc(text)}"><defs><linearGradient id="verlauf" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="var(--ring-a)"/><stop offset="1" stop-color="var(--ring-b)"/></linearGradient></defs><circle class="bahn" cx="82" cy="82" r="70" stroke-width="16"/>${anteil > 0 || von > 0 ? `<circle class="wert" data-ziel="${ringStand(anteil)}" cx="82" cy="82" r="70" stroke="url(#verlauf)" stroke-width="16" stroke-linecap="round" stroke-dasharray="${UM.toFixed(1)}" stroke-dashoffset="${ringStand(von)}"/>` : ""}</svg>`;
 }
 
 export function kalorienDiagramm({ tage, heute, eintraege, ziele, gewaehlt }) {
@@ -33,7 +24,7 @@ export function kalorienDiagramm({ tage, heute, eintraege, ziele, gewaehlt }) {
   for (let v = 0; v <= max; v += schritt) g += `<line class="raster" x1="0" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text class="achse" x="${W}" y="${y(v) + 4}" text-anchor="end">${n0(v)}</text>`;
   let balken = "", zielPfad = "";
   daten.forEach((x, i) => {
-    const cx = L + sp * (i + 0.5), h = y(0) - y(x.kcal), r = Math.min(4, b / 2, h);
+    const cx = L + sp * (i + 0.5), h = y(0) - y(x.kcal), r = Math.min(8, b / 2, h);
     if (x.kcal > 0) balken += `<path class="balken ${x.ampel?.stufe ?? ""}${x.d === gewaehlt ? " gewaehlt" : ""}" d="M${cx - b / 2} ${y(0)}v${-(h - r)}q0 ${-r} ${r} ${-r}h${b - 2 * r}q${r} 0 ${r} ${r}v${h - r}z"/>`;
     if (x.ampel && tage <= 7) balken += `<g class="ampel ${x.ampel.stufe}" transform="translate(${cx - 7} ${y(x.kcal) - 19}) scale(.875)">${form(x.ampel.stufe)}</g>`;
     zielPfad += `${i ? "L" : "M"}${L + sp * i} ${y(x.ziel)}L${L + sp * (i + 1)} ${y(x.ziel)}`;
@@ -41,7 +32,7 @@ export function kalorienDiagramm({ tage, heute, eintraege, ziele, gewaehlt }) {
     if (zeigen) balken += `<text class="achse" x="${cx}" y="${H - 5}" text-anchor="${tage > 7 && i === tage - 1 ? "end" : "middle"}">${datumText(x.d, tage <= 7 ? { weekday: "short" } : { day: "numeric", month: "numeric" })}</text>`;
     balken += `<rect class="treffer" data-tun="tagWaehlen" data-datum="${x.d}" x="${L + sp * i}" y="0" width="${sp}" height="${H}" tabindex="0" role="button" aria-label="${datumText(x.d)}: ${x.leer ? "keine Einträge" : n0(x.kcal) + " von " + n0(x.ziel) + " kcal, " + x.ampel.wort}"/>`;
   });
-  return { svg: `<svg class="diagramm" viewBox="0 0 ${W} ${H}" role="group" aria-label="Kalorien pro Tag">${g}<g>${balken.replace(/<rect class="treffer"[^>]*\/>/g, "")}</g><path class="ziel" d="${zielPfad}"/>${(balken.match(/<rect class="treffer"[^>]*\/>/g) || []).join("")}</svg>`, daten };
+  return { svg: `<svg class="diagramm${gewaehlt ? " wahl" : ""}" viewBox="0 0 ${W} ${H}" role="group" aria-label="Kalorien pro Tag">${g}<g>${balken.replace(/<rect class="treffer"[^>]*\/>/g, "")}</g><path class="ziel" d="${zielPfad}"/>${(balken.match(/<rect class="treffer"[^>]*\/>/g) || []).join("")}</svg>`, daten };
 }
 
 export function gewichtDiagramm(punkte, ziel, name = "Gewicht", einheit = "kg") {

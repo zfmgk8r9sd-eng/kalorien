@@ -32,6 +32,6 @@ export function ampelLebensmittel(l) {
   if (l.einheit === "ml") return null;
   return l.kcal < 150 ? a("gruen", "niedrige Energiedichte") : l.kcal <= 250 ? a("gelb", "mittlere Energiedichte") : a("rot", "hohe Energiedichte");
 }
-const FORM = { gruen: '<circle cx="8" cy="8" r="6.5"/>', gelb: '<path d="M8 1.2 15.2 14.4H.8z"/>', rot: '<rect x="1.8" y="1.8" width="12.4" height="12.4"/>' };
+const FORM = { gruen: '<circle cx="8" cy="8" r="7"/>', gelb: '<path d="M8 3 13.8 13H2.2z" stroke-width="3" stroke-linejoin="round"/>', rot: '<rect x="1.5" y="1.5" width="13" height="13" rx="4"/>' };
 export const form = (stufe) => FORM[stufe];
 export const zeichen = (x, stumm) => (x ? `<svg class="ampel ${x.stufe}" viewBox="0 0 16 16" ${stumm ? 'aria-hidden="true"' : `role="img" aria-label="${x.wort}"`}>${FORM[x.stufe]}</svg>` : "");

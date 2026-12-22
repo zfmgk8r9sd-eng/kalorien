@@ -24,4 +24,4 @@ In Cloudflare den Worker `kalorien` öffnen, unter **Settings** > **Variables an
 - `src/worker.js` verschickt den Abend-Push (Durable Object mit Alarm) und dient als Ausweichweg zu Open Food Facts. Gespeichert sind nur Uhrzeiten, Zeitzone, Push-Adresse und Schlüssel. Essensplan und Einkaufsliste liegen nur dann auf dem Server (Durable Object `Teilen`), wenn du Kalender-Abo oder Teilen einschaltest. Die geteilte Liste ist mit einer PIN geschützt, der Server sperrt nach fünf Fehlversuchen.
 - `npm test` prüft die Logik, `npm run dev` startet alles lokal.
 
-Produktdaten: [Open Food Facts](https://world.openfoodfacts.org) (ODbL). Barcode-Erkennung: zxing-wasm (MIT). Schrift: Archivo (OFL).
+Produktdaten: [Open Food Facts](https://world.openfoodfacts.org) (ODbL). Barcode-Erkennung: zxing-wasm (MIT).

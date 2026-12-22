@@ -102,7 +102,7 @@ test("Kalender: Zeiten, Sonderzeichen, Zeilenlänge", () => {
 test("Sicherung: gültige Daten bleiben gleich, Eingeschleustes fällt weg, Zugänge kommen nie mit", () => {
   assert.equal(sicherungPruefen({ app: "x" }), null); assert.equal(sicherungPruefen(null), null);
   const lm = { code: "76", name: "Joghurt", marke: "", kcal: 65, eiweiss: 4, kohlenhydrate: 5, fett: 3.5, portion: 180, packung: null, einheit: "g" };
-  const e = { id: "abcd2345", datum: H, mahlzeit: "snack", name: "Joghurt", menge: "180 g", kcal: 117, eiweiss: 7.2, kohlenhydrate: 9, fett: 6.3, erstellt: 5, g: 180, lm };
+  const e = { id: "abcd2345", datum: H, mahlzeit: "snack", name: "Joghurt", menge: "180 g", kcal: 117, eiweiss: 7.2, kohlenhydrate: 9, fett: 6.3, erstellt: 5, g: 360, lm, stueck: 2 };
   const imp = importPruefen(PROJEKTANWEISUNG, new Set(["id-eines-eintrags"]), H).plan;
   const d = { app: "kalorien-sicherung", version: 1, erstellt: "2026-12-22T19:00:00Z", eintraege: [e, { ...e, id: '"><script>' }, { ...e, id: "zz", datum: "x" }, null], tage: [{ datum: H, wasser: 500, gewicht: 80 }], produkte: [{ ...lm, quelle: "off" }], rezepte: imp.rezepte, plan: imp.essensplan, liste: imp.einkauf, kv: [{ k: "ziele", v: [{ ab: H, kcal: 500 }] }, { k: "besitzer", v: "a" }, { k: "liste", v: { pin: "1" } }, { k: "laeden", v: { laeden: ["Rewe"], plz: "10115" } }] };
   const r = sicherungPruefen(d);
