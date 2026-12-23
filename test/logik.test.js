@@ -8,8 +8,9 @@ import { gruppen, kategorien, listeHtml, listeText, mergen } from "../public/js/
 import { eingabe, zahl } from "../public/js/util.js";
 import * as T from "../public/js/tresor.js";
 import { behalten } from "../src/behalten.js";
-import { einwurfPruefen, uebersicht, WERKZEUG } from "../src/briefkasten.js";
-import { neuesPaar, oeffnen, versiegeln } from "../public/js/siegel.js";
+import { einwurfPruefen, leseanfragePruefen, uebersicht, WERKZEUG, WERKZEUGE } from "../src/briefkasten.js";
+import { BEREICHE, LESE_MAX, leseDaten, leseUmfang } from "../public/js/lesen.js";
+import { einmalPaar, neuesPaar, oeffnen, privatAus, versiegeln } from "../public/js/siegel.js";
 import * as H2 from "../public/js/haushalt.js";
 import * as V from "../public/js/vorrat.js";
 import { naechsterTermin } from "../src/zeit.js";
@@ -245,4 +246,28 @@ test("Reste: Portionen, Fristen, keine Zutat, kein Einkauf", () => {
   assert.equal(V.imVorrat("Reis", [b, c]).length, 0); const leer = V.vorratArtikel(V.gebucht(b, -3, H4)); assert.ok(!V.vorratHtml([leer], [], H4).includes("Chili")); assert.match(V.vorratHtml([c], [], H4), /Portionen, <span class="">haltbar bis 28\.3\.27/);
   assert.deepEqual(vorratExport([leer, c], H4).map((x) => [x.name, x.fertige_portionen, x.anzahl]), [[chili.name, "eingefroren", 3]]);
   assert.equal(sicherungPruefen({ app: "kalorien-sicherung", eintraege: [], kv: [], vorrat: [c] }).vorrat[0].rest, chili.name);
+});
+
+const LD = () => ({ eintraege: [{ id: "e1", datum: H, mahlzeit: "mittag", name: "Linsensuppe", menge: "1 Teller", kcal: 410.4, eiweiss: 21, kohlenhydrate: 52, fett: 11 }, { id: "e2", datum: "2026-12-10", mahlzeit: "snack", name: "Apfel", kcal: 95, eiweiss: 0, kohlenhydrate: 23, fett: 0 }], tage: [{ datum: H, wasser: 500, gewicht: 80.5, koerper: { taille: 86 } }], ziele: [{ ab: "2026-12-01", kcal: 2100, eiweiss: 130, kohlenhydrate: 230, fett: 70, wasser_ml: 2300, gewicht_kg: 76 }], plan: [], rezepte: [{ id: "r", name: "Chili", naehr: { kcal: 500 } }], vorrat: [], liste: [{ id: "l", name: "Milch", t: 1 }], laeden: { laeden: ["Rewe"], plz: "12345" }, belege: [], budget: 400 });
+test("Leseanfrage: Vorgaben, Umfang und Fehler", () => {
+  const jetzt = Date.parse("2026-12-31T23:30:00Z"), f = (a) => leseanfragePruefen(a, "Europe/Berlin", jetzt);
+  assert.deepEqual(f({ bereiche: ["tagebuch", "toString"], grund: " x " }).anfrage, { bereiche: ["tagebuch"], von: "2026-12-26", bis: "2027-01-01", umfang: "voll", grund: "x" });
+  assert.equal(f({ bereiche: ["tagebuch"], von: "2026-12-01" }).anfrage.umfang, "kurz"); assert.equal(f({ bereiche: ["tagebuch"], von: "2026-12-01", umfang: "voll" }).anfrage.umfang, "voll");
+  for (const a of [{}, { bereiche: ["x"] }, { bereiche: ["plan"], von: "2027-02-30" }, { bereiche: ["plan"], von: "2027-02-01", bis: "2027-01-01" }, { bereiche: ["koerper"], von: "2020-01-01" }, { bereiche: ["plan"], umfang: "x" }]) assert.ok(f(a).fehler);
+  assert.deepEqual(WERKZEUGE.map((w) => w.name), ["in_app_ablegen", "lesen_anfragen", "lesen_abholen"]);
+});
+test("Lesen liefert nur die freigegebenen Bereiche", () => {
+  const d = LD(), a = { von: "2026-12-16", bis: H, umfang: "voll" }, nur = (b, x = a) => leseDaten({ ...x, bereiche: [b] }, d, H);
+  const t = nur("tagebuch"); assert.equal(t.tage.length, 1); assert.deepEqual(t.tage[0].eintraege[0], { id: "e1", mahlzeit: "mittag", name: "Linsensuppe", menge: "1 Teller", kcal: 410, eiweiss: 21, kohlenhydrate: 52, fett: 11 }); assert.equal(t.heute_uebrig.kcal, 1690);
+  assert.doesNotMatch(JSON.stringify(t), /80\.5|86|76|Chili|Milch|12345/); assert.equal(nur("tagebuch", { ...a, umfang: "kurz" }).tage[0].eintraege, undefined);
+  assert.deepEqual(JSON.parse(JSON.stringify(nur("koerper").koerper)), [{ datum: H, gewicht_kg: 80.5, umfang_cm: { taille: 86 } }]); assert.doesNotMatch(JSON.stringify(nur("koerper")), /Linsen/);
+  assert.deepEqual(nur("plan").gespeicherte_rezepte, ["Chili (500 kcal pro Portion)"]); assert.equal(nur("vorrat").einkauf.offene_artikel[0].name, "Milch"); assert.equal(nur("ausgaben").ausgaben.monatsbudget, 400); assert.doesNotMatch(JSON.stringify(nur("ausgaben")), /12345|Linsen/);
+  for (const b of Object.keys(BEREICHE)) assert.doesNotMatch(leseUmfang(b, a, d, H), /undefined|NaN/, b);
+});
+test("Lesen: Sehr viele Einträge werden gekürzt, die neuesten bleiben", () => {
+  const d = LD(); d.eintraege = Array.from({ length: 300 }, (_, i) => ({ ...d.eintraege[0], id: "x" + i, datum: new Date(Date.UTC(2026, 11, 22) - Math.floor(i / 10) * 86400e3).toISOString().slice(0, 10), name: "N".repeat(400) }));
+  const o = leseDaten({ bereiche: ["tagebuch"], von: "2026-11-01", bis: H, umfang: "voll" }, d, H); assert.ok(JSON.stringify(o).length < LESE_MAX + 400); assert.equal(o.tage.at(-1).datum, H); assert.match(o.hinweis, /umfang kurz/);
+});
+test("Lesen: Nur der Abrufcode öffnet die Antwort", async () => {
+  const e = await einmalPaar(), f = await einmalPaar(), s = await versiegeln("Grüße", e.pub); assert.equal(await oeffnen(s, await privatAus(e.d, e.pub)), "Grüße"); await assert.rejects(async () => oeffnen(s, await privatAus(f.d, f.pub)));
 });

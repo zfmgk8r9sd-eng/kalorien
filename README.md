@@ -16,7 +16,11 @@ Jede Änderung auf dem Haupt-Branch veröffentlicht Cloudflare automatisch. Bei 
 
 ## Briefkasten für Claude
 
-`/mcp/<geheime Adresse>` ist ein MCP-Server mit genau einem Werkzeug zum Einwerfen. Er liefert nie Daten aus der App zurück. Einwürfe werden sofort mit dem öffentlichen Schlüssel des iPhones versiegelt, nach der Entscheidung in der App gelöscht und verfallen sonst nach 7 Tagen.
+`/mcp/<geheime Adresse>` ist ein MCP-Server mit drei Werkzeugen: `in_app_ablegen` wirft Vorschläge ein, `lesen_anfragen` bittet um Daten, `lesen_abholen` holt sie nach deiner Freigabe ab.
+
+**Lesen:** Du siehst in der App Grund, Bereiche und auf Wunsch den genauen Inhalt, kannst Bereiche abwählen und gibst einmalig frei oder lehnst ab. Das iPhone versiegelt die Antwort mit einem Einmalschlüssel, dessen privater Teil nur im Abrufcode steckt. Beim Abholen entschlüsselt der Server sie kurz im Arbeitsspeicher und löscht sie im selben Schritt. Anfragen und Antworten verfallen nach 24 Stunden. Freigegebene Daten landen im Chat bei Claude und unterliegen dort den Einstellungen deines Claude-Kontos.
+
+**Einwerfen:** Einwürfe werden sofort mit dem öffentlichen Schlüssel des iPhones versiegelt, nach der Entscheidung in der App gelöscht und verfallen sonst nach 7 Tagen.
 
 ## Server-Code vergessen oder von jemand anderem gesetzt
 

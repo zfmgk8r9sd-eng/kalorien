@@ -9,7 +9,8 @@ import { ANWEISUNG_VERSION, ausgabenAnfrage, ausOFF, einkaufAnfrage, exportFuerC
 import { kalender as kalenderDatei } from "./ics.js";
 import { euro, ladenWahl, listeHtml, listeText, mergen, tageAusText, terminName } from "./liste.js";
 import { aufListe, baldAb, deckung, einraeumen, gebucht, datumLeiste, inhalt, KUEHL, kochbar, kurzesDatum, mitChargen, nachkauf, restBis, restDazu, resteDa, restTage, TK, umdatiert, vorratLesen, verbrauchFuer, vorratArtikel, vorratHtml, vorratMergen } from "./vorrat.js";
-import { neuesPaar, oeffnen as siegelOeffnen } from "./siegel.js";
+import { neuesPaar, oeffnen as siegelOeffnen, versiegeln } from "./siegel.js";
+import { bereichText, GILT, leseDaten, leseUmfang } from "./lesen.js";
 import { aenderung, belegSauber, doppelt as bonDoppelt, gekauft, guenstigster, letzterPreis, monat, monatPlus, preise } from "./haushalt.js";
 import * as Tresor from "./tresor.js";
 import * as Teilen from "./teilen.js";
@@ -19,7 +20,7 @@ import { mengeText, portionenText, rezeptEintrag, rezeptFuerClaude, schrittTeile
 import { ausBild, kameraStarten, normal, pruefziffer } from "./scan.js";
 import { datumText, esc, MAHLZEITEN, mahlzeitName, n0, n1, neueId, plusTage, tag, tagName, eingabe, feldwert } from "./util.js";
 
-const VERSION = "2.2.0";
+const VERSION = "2.3.0";
 const $ = (s, w = document) => w.querySelector(s);
 const ansicht = $("#ansicht"), tabs = $("#tabs"), blatt = $("#blatt"), kamera = $("#kamera");
 
@@ -312,11 +313,11 @@ async function postHolen() {
     for (const id of erledigt) await Server.ruf(`/api/briefkasten/${id}`, "DELETE");
     if (erledigt.length) { D.briefkasten = { ...k, erledigt: (D.briefkasten.erledigt || []).filter((x) => !erledigt.includes(x)) }; await DB.kvSetzen("briefkasten", D.briefkasten); }
     const post = [];
-    for (const p of r.post) if (!erledigt.includes(p.id) && !entschieden.has(p.id)) { try { post.push({ id: p.id, zeit: p.zeit, text: await siegelOeffnen(p.daten, k.privat) }); } catch { await Server.ruf(`/api/briefkasten/${p.id}`, "DELETE"); } }
+    for (const p of r.post) if (!erledigt.includes(p.id) && !entschieden.has(p.id)) { try { const text = await siegelOeffnen(p.daten, k.privat), lesen = JSON.parse(text)._lesen; if (lesen && p.zeit < Date.now() - GILT) throw new Error("abgelaufen"); post.push({ id: p.id, zeit: p.zeit, text, lesen }); } catch { await Server.ruf(`/api/briefkasten/${p.id}`, "DELETE"); } }
     for (let i = post.length; i--;) if (entschieden.has(post[i].id)) post.splice(i, 1);
     const neu = post.filter((p) => !D.post.some((x) => x.id === p.id)).length, anders = neu || post.length !== D.post.length; D.post = post;
     if (anders && !blatt.open && !kamera.open && !$("#kochen").open && ["heute", "coach"].includes(S.tab)) zeigen();
-    if (neu && !["heute", "coach"].includes(S.tab)) melde("Claude hat etwas eingeworfen", "Ansehen", postOeffnen);
+    if (neu && !["heute", "coach"].includes(S.tab)) melde(D.post.some((p) => p.lesen) ? "Claude möchte etwas lesen" : "Claude hat etwas eingeworfen", "Ansehen", postOeffnen);
     if (S.postGewuenscht && D.post.length && !kamera.open && !$("#kochen").open) { S.postGewuenscht = false; postOeffnen(); }
   } catch (e) { if (e.name === "CodeFehlt") await laden(); } finally { holtPost = false; }
 }
@@ -325,15 +326,32 @@ async function postErledigt(id) {
   try { await Server.ruf(`/api/briefkasten/${id}`, "DELETE"); }
   catch { D.briefkasten = { ...D.briefkasten, erledigt: [...(D.briefkasten.erledigt || []), id].slice(-60) }; await DB.kvSetzen("briefkasten", D.briefkasten); }
 }
-const postOeffnen = () => { const p = D.post[0]; if (p) vorschau(p.text, p); };
-const postHinweis = () => (D.post.length ? `<button class="knopf kochtnoch" data-tun="postOeffnen">${D.post.length === 1 ? "Ein Vorschlag" : `${D.post.length} Vorschläge`} von Claude ansehen</button>` : "");
+// Leseanfragen zuerst, Claude wartet vielleicht gerade darauf
+const postOeffnen = () => { const p = D.post.find((x) => x.lesen) || D.post[0]; if (p) { if (p.lesen) lesenBlatt(p); else vorschau(p.text, p); } };
+const postHinweis = () => (D.post.length ? `<button class="knopf kochtnoch" data-tun="postOeffnen">${D.post.length > 1 ? `${D.post.length} Nachrichten von Claude ansehen` : D.post[0].lesen ? "Claude möchte etwas lesen" : "Ein Vorschlag von Claude ansehen"}</button>` : "");
+// Freigabe einer Leseanfrage: Bereiche abwählbar, Inhalt vorher einsehbar
+function lesenBlatt(p) {
+  const a = p.lesen.anfrage; S.lesen = { p, an: new Set(a.bereiche) };
+  oeffne("Claude möchte lesen", `<div class="etikett" style="margin:0"><p class="leise klein">Angefragt am ${wann(p.zeit)}</p><p style="overflow-wrap:anywhere">${a.grund ? `„${esc(a.grund)}“` : "Ohne Begründung"}</p></div>
+    <form data-form="lesen" class="stapel" style="gap:1rem"><div class="etikett" style="margin:0">${a.bereiche.map((b) => `<label class="waehl"><input type="checkbox" value="${esc(b)}" checked data-aendern="lesewahl"><span>${esc(bereichText(b, a))}<small>${esc(leseUmfang(b, a, D))}</small></span></label>`).join("")}</div>
+    <details class="etikett" style="margin:0"><summary>Genau ansehen, was Claude bekommt ${icon("rechts")}</summary><pre class="daten" id="lesedaten"></pre></details><p class="leise klein">Dein iPhone verschlüsselt die Antwort. Claude kann sie einmal abholen, danach löscht der Server sie, spätestens nach einem Tag.</p><p class="fehler" role="alert" hidden></p><button class="knopf">Einmal freigeben</button><button type="button" class="knopf text" data-tun="leseNein">Ablehnen</button></form>`);
+  leseVorschau();
+}
+const leseAntwort = () => { const { p, an } = S.lesen, a = p.lesen.anfrage, o = leseDaten({ ...a, bereiche: a.bereiche.filter((b) => an.has(b)) }, D), nein = a.bereiche.filter((b) => !an.has(b)); return nein.length ? { ...o, nicht_freigegeben: nein } : o; };
+const leseVorschau = () => { $("#lesedaten").textContent = JSON.stringify(leseAntwort(), null, 1); $("form .knopf", blatt).disabled = !S.lesen.an.size; };
+async function leseSenden(koerper, text) {
+  const { p } = S.lesen;
+  try { await Server.ruf(`/api/antwort/${p.id}`, "PUT", koerper); }
+  catch (e) { if (e.name === "CodeFehlt") return codeAbgelaufen(); if (e.status !== 410) return melde("Dafür brauchst du Internet. Versuch es nochmals."); text = "Die Anfrage war schon abgelaufen. Claude kann neu fragen."; }
+  zu(); await postErledigt(p.id); melde(text, D.post.length ? "Weiter" : "", postOeffnen);
+}
 const eingang = () => `${location.origin}/mcp/${D.briefkasten.token}`;
 function briefkastenKarte() {
-  return `<section class="stapel"><h2>Briefkasten für Claude</h2>${D.briefkasten ? '<p class="leise klein">Eingerichtet. Claude wirft Vorschläge ein, sie erscheinen hier und unter „Heute“. Eingetragen wird nur, was du bestätigst.</p><button class="knopf zweit" data-tun="briefkasten">Verwalten</button>' : '<p class="leise klein">Damit legt Claude Mahlzeiten, Rezepte und Listen direkt in die App, ohne Kopieren. Du bestätigst jeden Vorschlag. Dein Tagebuch kann Claude darüber nicht lesen.</p><button class="knopf zweit" data-tun="briefkasten">Einrichten</button>'}</section>`;
+  return `<section class="stapel"><h2>Briefkasten für Claude</h2>${D.briefkasten ? '<p class="leise klein">Eingerichtet. Claude wirft Vorschläge ein oder bittet darum, etwas zu lesen. Beides erscheint hier und unter „Heute“. Ohne deine Bestätigung passiert nichts.</p><button class="knopf zweit" data-tun="briefkasten">Verwalten</button>' : '<p class="leise klein">Damit legt Claude Mahlzeiten, Rezepte und Listen direkt in die App, ohne Kopieren. Du bestätigst jeden Vorschlag. Will Claude etwas lesen, siehst du die Anfrage und gibst sie frei oder nicht.</p><button class="knopf zweit" data-tun="briefkasten">Einrichten</button>'}</section>`;
 }
 function briefkastenBlatt() {
-  oeffne("Briefkasten für Claude", D.briefkasten ? `<ol class="schritte"><li>Kopiere die Adresse.</li><li>Öffne im Browser claude.ai/customize/connectors, tippe auf „Add“ und „Add custom connector“.</li><li>Füge die Adresse ein, tippe auf „Continue“, nenne ihn „Kalorien-App“, wähle „No sign-in“ und tippe auf „Add“.</li><li>Schalte den Connector im Chat über + ein.</li><li>Kopiere die neue Projektanweisung in dein Projekt.</li></ol><button class="knopf" data-tun="eingangKopieren">Adresse kopieren</button><label class="schalter">Mitteilung bei neuen Vorschlägen<input type="checkbox" switch data-aendern="postMelden" ${D.push?.aktiv && D.briefkasten.melden !== false ? "checked" : ""}></label><p class="leise klein">Behandle die Adresse wie ein Passwort. Wer sie kennt, kann dir Vorschläge einwerfen, aber nichts lesen und nichts eintragen.</p><button class="knopf zweit" data-tun="eingangNeu">Neue Adresse erstellen</button><button class="knopf text" data-tun="briefkastenAus">Briefkasten abschalten</button>`
-    : '<p><b>So bleibt dein Tagebuch privat:</b></p><ul class="liste-punkte"><li>Claude kann nur einwerfen. Lesen oder ändern geht über diesen Weg nicht.</li><li>Der Server verschlüsselt jeden Einwurf sofort. Öffnen kann ihn nur dieses iPhone.</li><li>Nach deiner Entscheidung wird er gelöscht, spätestens nach 7 Tagen.</li></ul><button class="knopf" data-tun="briefkastenAn">Briefkasten erstellen</button>');
+  oeffne("Briefkasten für Claude", D.briefkasten ? `<ol class="schritte"><li>Kopiere die Adresse.</li><li>Öffne im Browser claude.ai/customize/connectors, tippe auf „Add“ und „Add custom connector“.</li><li>Füge die Adresse ein, tippe auf „Continue“, nenne ihn „Kalorien-App“, wähle „No sign-in“ und tippe auf „Add“.</li><li>Schalte den Connector im Chat über + ein.</li><li>Kopiere die neue Projektanweisung in dein Projekt.</li></ol><button class="knopf" data-tun="eingangKopieren">Adresse kopieren</button><label class="schalter">Mitteilung bei Post von Claude<input type="checkbox" switch data-aendern="postMelden" ${D.push?.aktiv && D.briefkasten.melden !== false ? "checked" : ""}></label><p class="leise klein">Behandle die Adresse wie ein Passwort. Wer sie kennt, kann dir Vorschläge und Leseanfragen schicken. Lesen und eintragen geht erst, wenn du es bestätigst.</p><button class="knopf zweit" data-tun="eingangNeu">Neue Adresse erstellen</button><button class="knopf text" data-tun="briefkastenAus">Briefkasten abschalten</button>`
+    : '<p><b>So bleibt dein Tagebuch privat:</b></p><ul class="liste-punkte"><li>Schreiben: Claude wirft Vorschläge ein. Eingetragen wird erst, was du bestätigst.</li><li>Lesen: Claude fragt an und nennt den Grund. Du siehst genau, was herausgeht, und gibst es einmalig frei. Nach dem Abholen löscht der Server die Antwort.</li><li>Der Server verschlüsselt jeden Einwurf sofort. Öffnen kann ihn nur dieses iPhone.</li><li>Nach deiner Entscheidung wird er gelöscht, spätestens nach 7 Tagen.</li></ul><button class="knopf" data-tun="briefkastenAn">Briefkasten erstellen</button>');
 }
 async function briefkastenErstellen(neu) {
   const paar = await neuesPaar(), r = await Server.ruf("/api/briefkasten", "PUT", { pub: paar.pub, zone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Berlin", neu });
@@ -963,7 +981,7 @@ const TUN = {
   tresorStand: (b) => { S.wahl = { stand: S.staende.find((x) => x.id === b.dataset.id) }; oeffne("Passwort eingeben", `<form data-form="tresorOeffnen" class="stapel" style="gap:1rem"><p class="leise">Sicherung vom ${wann(S.wahl.stand.zeit)}</p><input type="text" name="username" autocomplete="username" value="Kalorien Sicherung" hidden><label class="feld">Passwort der Sicherung<input name="p1" type="password" maxlength="200" autocomplete="current-password" required></label><p class="fehler" role="alert" hidden></p><button class="knopf">Öffnen</button></form>`); },
   tresorAus: () => oeffne("Automatische Sicherung ausschalten?", '<p>Neue Einträge liegen dann wieder nur auf diesem iPhone.</p><button class="knopf" data-tun="tresorAusJa">Ausschalten, Sicherungen behalten</button><button class="knopf text" data-tun="tresorAusJa" data-weg="1">Ausschalten und Sicherungen löschen</button>'),
   tresorAusJa: async (b) => { if (b.dataset.weg) { try { await Tresor.loeschen(D.sicherung.quelle); } catch (e) { if (e.name === "CodeFehlt") return codeAbgelaufen(); zu(); return melde("Löschen braucht Internet. Es wurde nichts geändert."); } } await DB.kvSetzen("sicherung", null); D.sicherung = null; zu(); zeigen(); melde("Automatische Sicherung ausgeschaltet"); },
-  postOeffnen, briefkasten: briefkastenBlatt,
+  postOeffnen, briefkasten: briefkastenBlatt, leseNein: () => leseSenden({ nein: true }, "Abgelehnt. Claude bekommt nichts."),
   postWeg: async () => { const b = S.brief; S.brief = null; S.plan = null; zu(); await postErledigt(b.id); melde("Verworfen", D.post.length ? "Nächster" : "", postOeffnen); },
   briefkastenAn: (b) => (D.besitzer ? ((b.disabled = true), briefkastenErstellen(false).catch((e) => { zu(); if (e.name === "CodeFehlt") return codeAbgelaufen(); melde("Das hat nicht geklappt. Dafür brauchst du Internet."); })) : serverCodeBlatt(briefkastenBlatt)),
   eingangNeu: async () => { try { await briefkastenErstellen(true); melde("Neue Adresse erstellt. Trage sie in Claude ein."); } catch (e) { zu(); if (e.name === "CodeFehlt") return codeAbgelaufen(); melde("Dafür brauchst du Internet."); } },
@@ -1080,6 +1098,7 @@ const FORM = {
     try { z.key = await Tresor.schluesselAus(d.p1, z.salz); D.sicherung = z; await DB.kvSetzen("sicherung", z); if (!(await autoSichern(true))) throw new Error("offline"); zu(); zeigen(); melde("Eingeschaltet und gesichert"); }
     catch (e) { await DB.kvSetzen("sicherung", null); D.sicherung = null; if (e.name === "CodeFehlt") return serverCodeBlatt(tresorBlatt); b.disabled = false; b.textContent = "Einschalten und sichern"; zeigFehler(f, "Das hat nicht geklappt. Du brauchst dafür Internet."); }
   },
+  lesen: async (f) => { const b = $(".knopf", f); b.disabled = true; try { await leseSenden({ daten: await versiegeln(JSON.stringify(leseAntwort()), S.lesen.p.lesen.pub) }, "Freigegeben. Sag Claude im Chat Bescheid."); } finally { b.disabled = false; } },
   tresorOeffnen: async (f, d) => {
     const st = S.wahl.stand, b = $(".knopf", f); b.disabled = true; b.textContent = "Wird geöffnet …"; const neu = (t) => { b.disabled = false; b.textContent = "Öffnen"; zeigFehler(f, t); };
     let buf; try { buf = await Tresor.holen(st.id); } catch (e) { if (e.name === "CodeFehlt") return codeAbgelaufen(); return neu("Die Sicherung lässt sich nicht laden. Prüfe deine Internetverbindung."); }
@@ -1187,6 +1206,7 @@ document.addEventListener("submit", (e) => {
 });
 
 const AENDERN = {
+  lesewahl: (el) => { if (el.checked) S.lesen.an.add(el.value); else S.lesen.an.delete(el.value); leseVorschau(); },
   postMelden: async (el) => {
     if (el.checked && !D.push?.aktiv) { el.checked = false; zu(); wechseln("mehr"); return melde("Schalte zuerst hier „Mitteilung senden“ ein."); }
     D.briefkasten = { ...D.briefkasten, melden: el.checked }; await DB.kvSetzen("briefkasten", D.briefkasten); postHolen();

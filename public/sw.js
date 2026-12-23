@@ -1,9 +1,9 @@
 // Bei jeder Änderung an der App VERSION erhöhen, dann laden die Handys die neue Fassung.
-const VERSION = "2.2.0";
+const VERSION = "2.3.0";
 const CACHE = "app-" + VERSION;
 const DATEIEN = [
   "/", "/app.css", "/manifest.webmanifest",
-  "/js/app.js", "/js/util.js", "/js/logik.js", "/js/basis.js", "/js/db.js", "/js/scan.js", "/js/push.js", "/js/diagramm.js", "/js/rezept.js", "/js/ampel.js", "/js/liste.js", "/js/ics.js", "/js/teilen.js", "/js/server.js", "/js/koerper.js", "/js/vorrat.js", "/js/bewegung.js", "/js/tresor.js", "/js/siegel.js", "/js/haushalt.js", "/js/kochen.js",
+  "/js/app.js", "/js/util.js", "/js/logik.js", "/js/basis.js", "/js/db.js", "/js/scan.js", "/js/push.js", "/js/diagramm.js", "/js/rezept.js", "/js/ampel.js", "/js/liste.js", "/js/ics.js", "/js/teilen.js", "/js/server.js", "/js/koerper.js", "/js/vorrat.js", "/js/bewegung.js", "/js/tresor.js", "/js/siegel.js", "/js/lesen.js", "/js/haushalt.js", "/js/kochen.js",
   "/vendor/zxing-reader.js", "/vendor/zxing_reader.wasm",
   "/icons/icon-180.png", "/icons/icon-192.png", "/icons/icon-512.png",
 ];
@@ -37,7 +37,7 @@ self.addEventListener("push", (e) => {
   let timer = null, art = "timer";
   try { const d = e.data?.json(); if (["timer", "post"].includes(d?.art)) { timer = d.notification; art = d.art; } } catch { /* keine Daten */ }
   if (!timer && e.notification?.title?.startsWith("Koch-Timer")) timer = e.notification;
-  if (!timer && e.notification?.title?.startsWith("Neuer Vorschlag")) { timer = e.notification; art = "post"; }
+  if (!timer && /^(Neuer Vorschlag|Claude möchte)/.test(e.notification?.title || "")) { timer = e.notification; art = "post"; }
   if (timer) return e.waitUntil(self.registration.showNotification(timer.title, { body: timer.body, icon: "/icons/icon-192.png", tag: art, lang: "de", data: { typ: art === "post" ? "post" : "kochen", url: art === "post" ? "/?ansicht=post" : "/?ansicht=kochen" } }));
   e.waitUntil((async () => {
     let titel = "Heute noch nichts eingetragen", text = "Magst du dein Essen von heute noch nachtragen?";

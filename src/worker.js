@@ -1,7 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
 import { neueVapidSchluessel, sendePush } from "./webpush.js";
 import { mcp } from "./mcp.js";
-import { ANLEITUNG, einwerfen, einwurfPruefen, uebersicht, WERKZEUG } from "./briefkasten.js";
+import { ABHOLEN, ANFRAGEN, ANLEITUNG, einwerfen, einwurfPruefen, leseanfragePruefen, uebersicht, WERKZEUGE } from "./briefkasten.js";
+import { einmalPaar, oeffnen, privatAus } from "../public/js/siegel.js";
 import { behalten } from "./behalten.js";
 import { naechsterTermin } from "./zeit.js";
 import { kalender, planPruefen } from "../public/js/ics.js";
@@ -39,14 +40,16 @@ export default {
       if (!plan) return new Response("Nicht gefunden", { status: 404 });
       return new Response(kalender(plan), { headers: { "Content-Type": "text/calendar; charset=utf-8", "Content-Disposition": 'inline; filename="essensplan.ics"', "Cache-Control": "no-cache" } });
     }
-    // Eingang für Claude: nur einwerfen, nie lesen. Unbekannte Adressen sehen aus wie nicht vorhanden.
+    // Eingang für Claude: einwerfen und um Lesen bitten. Unbekannte Adressen sehen aus wie nicht vorhanden.
     const ein = url.pathname.match(/^\/mcp\/([0-9a-f]{48})$/);
     if (ein) {
       const kasten = env.BRIEFKASTEN.get(env.BRIEFKASTEN.idFromName("briefkasten")), an = await kasten.angaben(ein[1]);
       if (!an) return new Response("Nicht gefunden", { status: 404 });
       return mcp(req, {
-        info: { name: "kalorien-briefkasten", title: "Kalorien-App", version: "1.0.0" }, anleitung: ANLEITUNG, werkzeuge: [WERKZEUG],
-        aufrufen: async (_, args) => {
+        info: { name: "kalorien-briefkasten", title: "Kalorien-App", version: "2.0.0" }, anleitung: ANLEITUNG, werkzeuge: WERKZEUGE,
+        aufrufen: async (name, args) => {
+          if (name === ANFRAGEN.name) return lesenAnfragen(kasten, ein[1], an, args, env, ctx);
+          if (name === ABHOLEN.name) return lesenAbholen(kasten, ein[1], args);
           const r = einwurfPruefen(args, an.zone);
           if (!r.daten) return { fehler: true, text: `Nichts abgelegt. Bitte korrigieren und noch einmal senden:\n- ${r.fehler.join("\n- ")}` };
           if (!(await kasten.einwerfen(ein[1], await einwerfen(r.daten, an.pub)))) return { fehler: true, text: "Der Briefkasten ist voll. Der Nutzer soll zuerst in der App die offenen Vorschläge bestätigen oder verwerfen." };
@@ -88,6 +91,16 @@ export default {
         return json(await kasten.einrichten(d.pub, d.zone, d.neu === true));
       }
       return json({ fehler: "Nicht erlaubt" }, 405);
+    }
+
+    // Antwort auf eine Leseanfrage: auf dem iPhone versiegelt oder abgelehnt
+    const ant = url.pathname.match(/^\/api\/antwort\/([0-9a-f]{16})$/);
+    if (ant) {
+      if (!(await besitzer())) return json(CODE, 401);
+      if (req.method !== "PUT" || req.headers.get("Origin") !== url.origin) return json({ fehler: "Nicht erlaubt" }, 403);
+      const d = await req.json().catch(() => null), nein = d?.nein === true;
+      if (!nein && !(typeof d?.daten === "string" && d.daten.length > 100 && d.daten.length < 600000 && /^[A-Za-z0-9+/]+=*$/.test(d.daten))) return json({ fehler: "Ungültig" }, 400);
+      return (await env.BRIEFKASTEN.get(env.BRIEFKASTEN.idFromName("briefkasten")).beantworten(ant[1], nein ? null : d.daten)) ? json({ ok: true }) : json({ fehler: "Abgelaufen" }, 410);
     }
 
     // Verschlüsselte Sicherungen
@@ -180,6 +193,31 @@ export default {
 
 const hash = async (s) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))), (b) => b.toString(16).padStart(2, "0")).join("");
 
+const zufall = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, "0")).join("");
+async function lesenAnfragen(kasten, token, an, args, env, ctx) {
+  const r = leseanfragePruefen(args, an.zone);
+  if (!r.anfrage) return { fehler: true, text: `Keine Anfrage gestellt:\n- ${r.fehler.join("\n- ")}` };
+  // Der private Teil des Einmalschlüssels steckt nur im Abrufcode. Der Server merkt sich davon bloss eine Prüfsumme.
+  const id = zufall(8), paar = await einmalPaar(), code = `${id}.${paar.d}`;
+  if (!(await kasten.anfragen(token, id, await einwerfen({ _lesen: { pub: paar.pub, anfrage: r.anfrage } }, an.pub), paar.pub, await hash(code)))) return { fehler: true, text: "Es sind schon zu viele Nachrichten offen. Der Nutzer soll sie zuerst in der App bearbeiten." };
+  const geraet = await kasten.geraet();
+  if (geraet) ctx.waitUntil(env.ERINNERUNG.get(env.ERINNERUNG.idFromName(geraet)).neuePost("", true));
+  return { text: `Anfrage gestellt. Abrufcode: ${code}\nBitte den Nutzer, sie in der Kalorien-App freizugeben, und rufe dann lesen_abholen mit diesem Code auf. Die Anfrage gilt 24 Stunden.` };
+}
+async function lesenAbholen(kasten, token, args) {
+  const m = String(args?.abrufcode ?? "").trim().match(/^([0-9a-f]{16})\.([A-Za-z0-9_-]{43})$/);
+  if (!m) return { fehler: true, text: "Der Abrufcode ist unvollständig. Übernimm ihn genau so, wie lesen_anfragen ihn geliefert hat." };
+  const marke = await hash(m[0]);
+  for (let i = 0; ; i++) {
+    const a = await kasten.antwort(token, m[1], marke);
+    if (a.status === "weg") return { fehler: true, text: "Zu diesem Code gibt es nichts mehr. Er wurde schon abgeholt oder ist abgelaufen. Stelle bei Bedarf eine neue Anfrage." };
+    if (a.status === "nein") return { text: "Der Nutzer hat die Anfrage abgelehnt. Frage nicht erneut an, außer er bittet darum." };
+    if (a.status === "bereit") return { text: `Freigegebene Daten, auf dem Server jetzt gelöscht:\n${await oeffnen(a.daten, await privatAus(m[2], a.pub))}` };
+    if (i >= 8) return { text: "Noch nicht freigegeben. Bitte den Nutzer, die Anfrage in der Kalorien-App zu bestätigen, und rufe das Werkzeug mit demselben Code wieder auf, sobald er antwortet." };
+    await new Promise((f) => setTimeout(f, 2500));
+  }
+}
+
 // Zählt Fehlversuche: nach 5 falschen 15 Minuten Pause, danach viermal so lang, höchstens 1 Tag.
 // Gezählt wird vor der Prüfung, damit gleichzeitige Anfragen das Limit nicht umgehen.
 // marke = Kennung von Code oder PIN: Ein neuer Code beginnt ohne alte Sperre.
@@ -251,13 +289,14 @@ export class Tresor extends DurableObject {
 }
 
 // Ein Briefkasten pro Server. Inhalt ist versiegelt und verfällt nach 7 Tagen.
-const FRIST = 7 * 86400e3, PLATZ = 30;
+// Leseanfragen (lese:<id>) liegen daneben: 24 Stunden gültig, die Antwort wird beim Abholen gelöscht.
+const FRIST = 7 * 86400e3, PLATZ = 30, LESEFRIST = 86400e3, LESEPLATZ = 5;
 export class Briefkasten extends DurableObject {
   async einrichten(pub, zone, neu) {
     const alt = await this.ctx.storage.get("kasten");
     const token = alt && !neu ? alt.token : (crypto.randomUUID() + crypto.randomUUID()).replace(/-/g, "").slice(0, 48);
     // Einwürfe für einen alten Schlüssel kann niemand mehr öffnen
-    if (alt && alt.pub !== pub) await this.leeren(await this.post());
+    if (alt && alt.pub !== pub) { await this.leeren(await this.post()); const l = [...(await this.ctx.storage.list({ prefix: "lese:" })).keys()]; if (l.length) await this.ctx.storage.delete(l); }
     await this.ctx.storage.put("kasten", { token, pub, zone });
     return { token };
   }
@@ -266,17 +305,40 @@ export class Briefkasten extends DurableObject {
   async melden(g) { if (g !== (await this.geraet())) await this.ctx.storage.put("geraet", g); }
   async post() { return [...(await this.ctx.storage.list({ prefix: "post:" })).values()].sort((a, b) => a.zeit - b.zeit); }
   async leeren(post) { if (post.length) await this.ctx.storage.delete(post.map((p) => `post:${p.id}`)); }
-  async einwerfen(token, daten) {
-    const post = await this.post(); if (!(await this.angaben(token)) || post.length >= PLATZ) return false;
-    const id = crypto.randomUUID().replace(/-/g, "").slice(0, 16), zeit = Date.now();
-    await this.ctx.storage.put(`post:${id}`, { id, zeit, daten });
-    await this.ctx.storage.setAlarm((post[0]?.zeit ?? zeit) + FRIST);
+  async einwerfen(token, daten, id = zufall(8)) {
+    if (!(await this.angaben(token)) || (await this.post()).length >= PLATZ) return false;
+    await this.ctx.storage.put(`post:${id}`, { id, zeit: Date.now(), daten });
+    await this.wecken();
     return true;
+  }
+  async lese() { return [...(await this.ctx.storage.list({ prefix: "lese:" })).values()].filter((x) => x.zeit > Date.now() - LESEFRIST); }
+  async wecken() { const z = [...(await this.post()).map((p) => p.zeit + FRIST), ...(await this.lese()).map((x) => x.zeit + LESEFRIST)]; if (z.length) await this.ctx.storage.setAlarm(Math.min(...z)); }
+  async anfragen(token, id, daten, pub, marke) {
+    if ((await this.lese()).length >= LESEPLATZ || !(await this.einwerfen(token, daten, id))) return false;
+    await this.ctx.storage.put(`lese:${id}`, { id, zeit: Date.now(), pub, marke, status: "offen" });
+    await this.wecken();
+    return true;
+  }
+  async beantworten(id, daten) {
+    const l = (await this.lese()).find((x) => x.id === id); if (!l || l.status !== "offen") return false;
+    await this.ctx.storage.put(`lese:${id}`, { ...l, status: daten ? "bereit" : "nein", ...(daten ? { daten } : {}) });
+    return true;
+  }
+  // Gibt eine fertige Antwort genau einmal heraus und löscht sie im selben Schritt
+  async antwort(token, id, marke) {
+    const l = (await this.angaben(token)) && (await this.lese()).find((x) => x.id === id); if (!l || l.marke !== marke) return { status: "weg" };
+    if (l.status === "offen") return { status: "offen" };
+    await this.ctx.storage.delete(`lese:${id}`);
+    return { status: l.status, daten: l.daten, pub: l.pub };
   }
   async abholen() { const k = await this.ctx.storage.get("kasten"); return { token: k?.token ?? null, pub: k?.pub ?? null, post: (await this.post()).filter((p) => p.zeit > Date.now() - FRIST) }; }
   async entfernen(id) { await this.ctx.storage.delete(`post:${id}`); }
   async abschalten() { await this.ctx.storage.deleteAlarm(); await this.ctx.storage.deleteAll(); }
-  async alarm() { const post = await this.post(), alt = post.filter((p) => p.zeit <= Date.now() - FRIST + 1000), rest = post.filter((p) => !alt.includes(p)); await this.leeren(alt); if (rest.length) await this.ctx.storage.setAlarm(rest[0].zeit + FRIST); }
+  async alarm() {
+    await this.leeren((await this.post()).filter((p) => p.zeit <= Date.now() - FRIST + 1000));
+    const l = [...(await this.ctx.storage.list({ prefix: "lese:" })).values()].filter((x) => x.zeit <= Date.now() - LESEFRIST + 1000); if (l.length) await this.ctx.storage.delete(l.map((x) => `lese:${x.id}`));
+    await this.wecken();
+  }
 }
 
 // Pro geteilter Liste oder Kalender-Abo ein Objekt
@@ -371,7 +433,7 @@ export class Erinnerung extends DurableObject {
     if (!(await this.ctx.storage.get("anmeldung"))) return { ok: false, status: 0 };
     return this.senden("test");
   }
-  async neuePost(text) { if (await this.ctx.storage.get("anmeldung")) await this.wiederholt("post", text); }
+  async neuePost(text, lesen) { if (await this.ctx.storage.get("anmeldung")) await this.wiederholt(lesen ? "lesen" : "post", text); }
   async alarm(info) {
     const a = await this.ctx.storage.get("anmeldung");
     if (!a) return;
@@ -399,7 +461,11 @@ export class Erinnerung extends DurableObject {
     const vapid = await this.ctx.storage.get("vapid");
     // Deklaratives Format (ab iOS 18.4): Scheitert der Service Worker, zeigt iOS diesen Text.
     // Normalerweise ersetzt ihn der Service Worker durch die Zusammenfassung vom Gerät.
-    const nachricht = art === "post" ? {
+    const nachricht = art === "lesen" ? {
+      web_push: 8030,
+      notification: { title: "Claude möchte lesen", body: "Tippe hier, um die Anfrage anzusehen.", navigate: `${a.origin}/?ansicht=post`, lang: "de" },
+      art: "post",
+    } : art === "post" ? {
       web_push: 8030,
       notification: { title: "Neuer Vorschlag von Claude", body: `${text}. Tippe hier zum Bestätigen.`, navigate: `${a.origin}/?ansicht=post`, lang: "de" },
       art,
