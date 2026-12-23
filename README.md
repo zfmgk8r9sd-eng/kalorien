@@ -20,7 +20,7 @@ Jede Änderung auf dem Haupt-Branch veröffentlicht Cloudflare automatisch. Bei 
 
 **Lesen:** Du siehst in der App Grund, Bereiche und auf Wunsch den genauen Inhalt, kannst Bereiche abwählen und gibst einmalig frei oder lehnst ab. Das iPhone versiegelt die Antwort mit einem Einmalschlüssel, dessen privater Teil nur im Abrufcode steckt. Beim Abholen entschlüsselt der Server sie kurz im Arbeitsspeicher und löscht sie im selben Schritt. Anfragen und Antworten verfallen nach 24 Stunden. Freigegebene Daten landen im Chat bei Claude und unterliegen dort den Einstellungen deines Claude-Kontos.
 
-**Einwerfen:** Einwürfe werden sofort mit dem öffentlichen Schlüssel des iPhones versiegelt, nach der Entscheidung in der App gelöscht und verfallen sonst nach 7 Tagen.
+**Einwerfen:** Einwürfe werden sofort mit dem öffentlichen Schlüssel des iPhones versiegelt. Das iPhone holt sie ab, speichert sie lokal und löscht sie dann auf dem Server. Nicht Abgeholtes verfällt nach 7 Tagen. Cloudflare kann den Speicher technisch bis zu 30 Tage zurücksetzen, die Nachrichten bleiben dabei verschlüsselt.
 
 ## Server-Code vergessen oder von jemand anderem gesetzt
 

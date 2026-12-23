@@ -20,7 +20,7 @@ import { mengeText, portionenText, rezeptEintrag, rezeptFuerClaude, schrittTeile
 import { ausBild, kameraStarten, normal, pruefziffer } from "./scan.js";
 import { datumText, esc, MAHLZEITEN, mahlzeitName, n0, n1, neueId, plusTage, tag, tagName, eingabe, feldwert } from "./util.js";
 
-const VERSION = "2.3.0";
+const VERSION = "2.4.0";
 const $ = (s, w = document) => w.querySelector(s);
 const ansicht = $("#ansicht"), tabs = $("#tabs"), blatt = $("#blatt"), kamera = $("#kamera");
 
@@ -42,7 +42,7 @@ const icon = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${I[n
 async function laden() {
   [D.eintraege, D.tage, D.produkte, D.rezepte, D.plan, D.liste, D.vorrat, D.vorlagen, D.belege] = await Promise.all(["eintraege", "tage", "produkte", "rezepte", "plan", "liste", "vorrat", "vorlagen", "belege"].map(DB.alle));
   [D.ziele, D.notiz, D.letzterImport, D.importe, D.push, D.anweisung, D.laeden, D.listeTeil, D.kalender, D.besitzer, D.vorratAbzug, D.sicherung, D.briefkasten, D.budget, D.mitesser] = await Promise.all(["ziele", "notiz", "letzterImport", "importe", "push", "anweisung", "laeden", "liste", "kalender", "besitzer", "vorratAbzug", "sicherung", "briefkasten", "budget", "mitesser"].map(DB.kv));
-  D.ziele ??= []; D.importe ??= [];
+  D.ziele ??= []; D.importe ??= []; D.post = postGueltig(await DB.kv("post"));
   if (D.laeden) D.laeden.laeden = D.laeden.laeden.filter((l) => !["Migros", "Coop", "Denner", "Volg"].includes(l)); // Auswahl aus älteren Versionen
   D.preise = preise(D.belege);
   D.rezepte.sort((a, b) => a.name.localeCompare(b.name, "de"));
@@ -302,30 +302,32 @@ const vorlageEintragen = (v) => mehrereEintragen(v.eintraege, v.name, [["vorlage
 
 /* ---------- Briefkasten: Claude wirft ein, bestätigt wird hier ---------- */
 let holtPost = false;
-const entschieden = new Set(); // schützt vor Antworten, die noch unterwegs waren
+// Offene Nachrichten liegen auf dem iPhone. Leseanfragen gelten nur einen Tag.
+const postGueltig = (l) => (l || []).filter((p) => !p.lesen || p.zeit > Date.now() - GILT);
+const postSetzen = (l, mehr = []) => { D.post = l; return DB.schreiben([["kv", "put", { k: "post", v: l }], ...mehr]); };
 async function postHolen() {
   const k = D.briefkasten; if (!k || holtPost || !navigator.onLine || !D.besitzer) return;
   holtPost = true;
   try {
-    const erledigt = k.erledigt || [], r = await Server.ruf("/api/briefkasten", "GET", undefined, { "X-Geraet": D.push?.aktiv && k.melden !== false ? await Push.geraet() : "aus" });
-    if (r.token !== k.token || r.pub !== k.pub) { await DB.kvSetzen("briefkasten", null); D.briefkasten = null; D.post = []; return zeigen(); } // auf einem anderen Gerät neu eingerichtet
-    // Was hier schon entschieden wurde, aber offline blieb, jetzt vom Server löschen
-    for (const id of erledigt) await Server.ruf(`/api/briefkasten/${id}`, "DELETE");
-    if (erledigt.length) { D.briefkasten = { ...k, erledigt: (D.briefkasten.erledigt || []).filter((x) => !erledigt.includes(x)) }; await DB.kvSetzen("briefkasten", D.briefkasten); }
-    const post = [];
-    for (const p of r.post) if (!erledigt.includes(p.id) && !entschieden.has(p.id)) { try { const text = await siegelOeffnen(p.daten, k.privat), lesen = JSON.parse(text)._lesen; if (lesen && p.zeit < Date.now() - GILT) throw new Error("abgelaufen"); post.push({ id: p.id, zeit: p.zeit, text, lesen }); } catch { await Server.ruf(`/api/briefkasten/${p.id}`, "DELETE"); } }
-    for (let i = post.length; i--;) if (entschieden.has(post[i].id)) post.splice(i, 1);
-    const neu = post.filter((p) => !D.post.some((x) => x.id === p.id)).length, anders = neu || post.length !== D.post.length; D.post = post;
-    if (anders && !blatt.open && !kamera.open && !$("#kochen").open && ["heute", "coach"].includes(S.tab)) zeigen();
+    const r = await Server.ruf("/api/briefkasten", "GET", undefined, { "X-Geraet": D.push?.aktiv && k.melden !== false ? await Push.geraet() : "aus" });
+    if (r.token !== k.token || r.pub !== k.pub) { await DB.kvSetzen("briefkasten", null); D.briefkasten = null; await postSetzen(D.post.filter((p) => !p.lesen)); return zeigen(); } // auf einem anderen Gerät neu eingerichtet
+    // k.erledigt stammt aus älteren Versionen: hier entschieden, auf dem Server aber noch nicht gelöscht
+    let neu = 0, gesehen = [...((await DB.kv("gesehen")) || []), ...(k.erledigt || [])];
+    for (const p of r.post) {
+      if (!gesehen.includes(p.id)) {
+        let x = null; try { const text = await siegelOeffnen(p.daten, k.privat); x = { id: p.id, zeit: p.zeit, text, lesen: JSON.parse(text)._lesen }; } catch { /* nicht für diesen Schlüssel: weg damit */ }
+        // Zuerst auf dem iPhone speichern, erst danach auf dem Server löschen
+        if (x && postGueltig([x]).length) { gesehen = [...gesehen, p.id].slice(-100); await postSetzen([...D.post, x], [["kv", "put", { k: "gesehen", v: gesehen }]]); neu++; }
+      }
+      // Klappt das Löschen gerade nicht, versucht es der nächste Durchgang. Angezeigt wird trotzdem.
+      try { await Server.ruf(`/api/briefkasten/${p.id}`, "DELETE"); } catch (e) { if (e.name === "CodeFehlt") throw e; }
+    }
+    if (neu && !blatt.open && !kamera.open && !$("#kochen").open && ["heute", "coach"].includes(S.tab)) zeigen();
     if (neu && !["heute", "coach"].includes(S.tab)) melde(D.post.some((p) => p.lesen) ? "Claude möchte etwas lesen" : "Claude hat etwas eingeworfen", "Ansehen", postOeffnen);
     if (S.postGewuenscht && D.post.length && !kamera.open && !$("#kochen").open) { S.postGewuenscht = false; postOeffnen(); }
   } catch (e) { if (e.name === "CodeFehlt") await laden(); } finally { holtPost = false; }
 }
-async function postErledigt(id) {
-  entschieden.add(id); D.post = D.post.filter((p) => p.id !== id); zeigen();
-  try { await Server.ruf(`/api/briefkasten/${id}`, "DELETE"); }
-  catch { D.briefkasten = { ...D.briefkasten, erledigt: [...(D.briefkasten.erledigt || []), id].slice(-60) }; await DB.kvSetzen("briefkasten", D.briefkasten); }
-}
+async function postErledigt(id) { await postSetzen(D.post.filter((p) => p.id !== id)); zeigen(); }
 // Leseanfragen zuerst, Claude wartet vielleicht gerade darauf
 const postOeffnen = () => { const p = D.post.find((x) => x.lesen) || D.post[0]; if (p) { if (p.lesen) lesenBlatt(p); else vorschau(p.text, p); } };
 const postHinweis = () => (D.post.length ? `<button class="knopf kochtnoch" data-tun="postOeffnen">${D.post.length > 1 ? `${D.post.length} Nachrichten von Claude ansehen` : D.post[0].lesen ? "Claude möchte etwas lesen" : "Ein Vorschlag von Claude ansehen"}</button>` : "");
@@ -351,11 +353,11 @@ function briefkastenKarte() {
 }
 function briefkastenBlatt() {
   oeffne("Briefkasten für Claude", D.briefkasten ? `<ol class="schritte"><li>Kopiere die Adresse.</li><li>Öffne im Browser claude.ai/customize/connectors, tippe auf „Add“ und „Add custom connector“.</li><li>Füge die Adresse ein, tippe auf „Continue“, nenne ihn „Kalorien-App“, wähle „No sign-in“ und tippe auf „Add“.</li><li>Schalte den Connector im Chat über + ein.</li><li>Kopiere die neue Projektanweisung in dein Projekt.</li></ol><button class="knopf" data-tun="eingangKopieren">Adresse kopieren</button><label class="schalter">Mitteilung bei Post von Claude<input type="checkbox" switch data-aendern="postMelden" ${D.push?.aktiv && D.briefkasten.melden !== false ? "checked" : ""}></label><p class="leise klein">Behandle die Adresse wie ein Passwort. Wer sie kennt, kann dir Vorschläge und Leseanfragen schicken. Lesen und eintragen geht erst, wenn du es bestätigst.</p><button class="knopf zweit" data-tun="eingangNeu">Neue Adresse erstellen</button><button class="knopf text" data-tun="briefkastenAus">Briefkasten abschalten</button>`
-    : '<p><b>So bleibt dein Tagebuch privat:</b></p><ul class="liste-punkte"><li>Schreiben: Claude wirft Vorschläge ein. Eingetragen wird erst, was du bestätigst.</li><li>Lesen: Claude fragt an und nennt den Grund. Du siehst genau, was herausgeht, und gibst es einmalig frei. Nach dem Abholen löscht der Server die Antwort.</li><li>Der Server verschlüsselt jeden Einwurf sofort. Öffnen kann ihn nur dieses iPhone.</li><li>Nach deiner Entscheidung wird er gelöscht, spätestens nach 7 Tagen.</li></ul><button class="knopf" data-tun="briefkastenAn">Briefkasten erstellen</button>');
+    : '<p><b>So bleibt dein Tagebuch privat:</b></p><ul class="liste-punkte"><li>Schreiben: Claude wirft Vorschläge ein. Eingetragen wird erst, was du bestätigst.</li><li>Lesen: Claude fragt an und nennt den Grund. Du siehst genau, was herausgeht, und gibst es einmalig frei. Nach dem Abholen löscht der Server die Antwort.</li><li>Der Server verschlüsselt jeden Einwurf sofort. Öffnen kann ihn nur dieses iPhone.</li><li>Sobald dein iPhone ihn abgeholt hat, löscht ihn der Server. Nicht Abgeholtes verfällt nach 7 Tagen.</li></ul><button class="knopf" data-tun="briefkastenAn">Briefkasten erstellen</button>');
 }
 async function briefkastenErstellen(neu) {
   const paar = await neuesPaar(), r = await Server.ruf("/api/briefkasten", "PUT", { pub: paar.pub, zone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Berlin", neu });
-  D.briefkasten = { ...paar, token: r.token, erledigt: [], melden: D.briefkasten?.melden }; D.post = []; await DB.kvSetzen("briefkasten", D.briefkasten); zeigen(); briefkastenBlatt();
+  D.briefkasten = { ...paar, token: r.token, melden: D.briefkasten?.melden }; await postSetzen(D.post.filter((p) => !p.lesen), [["kv", "put", { k: "briefkasten", v: D.briefkasten }]]); zeigen(); briefkastenBlatt();
 }
 
 /* ---------- Automatische Sicherung ---------- */
@@ -878,6 +880,7 @@ async function uebernehmen() {
   ];
   if (p.ziele) ae.push(["kv", "put", { k: "ziele", v: zieleSetzen(p.ziele) }]);
   if (p.notiz) ae.push(["kv", "put", { k: "notiz", v: { text: p.notiz, datum: tag() } }]);
+  if (brief) ae.push(["kv", "put", { k: "post", v: D.post.filter((x) => x.id !== brief.id) }]); // im selben Schritt, damit nichts doppelt übernommen wird
   const nurRezept = p.rezepte.length && !p.eintraege.length && !p.essensplan.length && !p.einkauf.length && !p.vorrat.length && !p.belege.length;
   zu(); S.tab = nurRezept ? (p.rezepte.length === 1 ? "rezept" : "rezepte") : p.eintraege.length ? "heute" : p.essensplan.length ? "plan" : p.einkauf.length ? "einkauf" : p.belege.length ? "verlauf" : p.vorrat.length ? "vorrat" : "heute";
   if (S.tab === "verlauf") { S.sicht = "geld"; S.monat = p.belege.at(-1).datum.slice(0, 7); }
@@ -986,7 +989,7 @@ const TUN = {
   briefkastenAn: (b) => (D.besitzer ? ((b.disabled = true), briefkastenErstellen(false).catch((e) => { zu(); if (e.name === "CodeFehlt") return codeAbgelaufen(); melde("Das hat nicht geklappt. Dafür brauchst du Internet."); })) : serverCodeBlatt(briefkastenBlatt)),
   eingangNeu: async () => { try { await briefkastenErstellen(true); melde("Neue Adresse erstellt. Trage sie in Claude ein."); } catch (e) { zu(); if (e.name === "CodeFehlt") return codeAbgelaufen(); melde("Dafür brauchst du Internet."); } },
   eingangKopieren: () => { zu(); return kopieren(eingang(), "Adresse kopiert"); },
-  briefkastenAus: async () => { try { await Server.ruf("/api/briefkasten", "DELETE"); } catch (e) { zu(); if (e.name === "CodeFehlt") return codeAbgelaufen(); return melde("Dafür brauchst du Internet."); } await DB.kvSetzen("briefkasten", null); D.briefkasten = null; D.post = []; zu(); zeigen(); melde("Briefkasten abgeschaltet"); },
+  briefkastenAus: async () => { try { await Server.ruf("/api/briefkasten", "DELETE"); } catch (e) { zu(); if (e.name === "CodeFehlt") return codeAbgelaufen(); return melde("Dafür brauchst du Internet."); } D.briefkasten = null; await postSetzen(D.post.filter((p) => !p.lesen), [["kv", "put", { k: "briefkasten", v: null }]]); zu(); zeigen(); melde("Briefkasten abgeschaltet"); },
   chargeDazu: () => { $("#chargen").insertAdjacentHTML("beforeend", chargeZeile({ n: 1, mhd: "" })); },
   datumSpeichern: async () => {
     const ae = []; for (const e of S.datumFuer) if (e.mhd) { const x = D.vorrat.find((y) => y.id === e.id); if (x) ae.push(["vorrat", "put", vorratArtikel(umdatiert(x, "", e.mhd, e.n))]); }

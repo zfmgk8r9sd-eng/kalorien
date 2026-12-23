@@ -243,7 +243,7 @@ export function exportFuerClaude({ tage, heute, eintraege, tagesdaten, ziele, no
 
 /* ---------- Sicherung ---------- */
 // Diese Einstellungen gehören zum Gerät oder sind Zugangsschlüssel und kommen nie in die Sicherung.
-export const NUR_GERAET = ["geraet", "push", "kochen", "besitzer", "liste", "kalender", "kalenderOffen", "sicherung", "briefkasten"];
+export const NUR_GERAET = ["geraet", "push", "kochen", "besitzer", "liste", "kalender", "kalenderOffen", "sicherung", "briefkasten", "post", "gesehen"];
 const KV_ERLAUBT = ["ziele", "notiz", "importe", "anweisung", "laeden", "budget", "mitesser"];
 // Jeder Datensatz wird Feld für Feld neu aufgebaut. Unbekanntes und Ungültiges fällt weg.
 export function sicherungPruefen(d) {

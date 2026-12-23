@@ -52,7 +52,7 @@ export default {
           if (name === ABHOLEN.name) return lesenAbholen(kasten, ein[1], args);
           const r = einwurfPruefen(args, an.zone);
           if (!r.daten) return { fehler: true, text: `Nichts abgelegt. Bitte korrigieren und noch einmal senden:\n- ${r.fehler.join("\n- ")}` };
-          if (!(await kasten.einwerfen(ein[1], await einwerfen(r.daten, an.pub)))) return { fehler: true, text: "Der Briefkasten ist voll. Der Nutzer soll zuerst in der App die offenen Vorschläge bestätigen oder verwerfen." };
+          if (!(await kasten.einwerfen(ein[1], await einwerfen(r.daten, an.pub)))) return { fehler: true, text: "Der Briefkasten ist voll. Der Nutzer soll zuerst die App öffnen." };
           const geraet = await kasten.geraet();
           if (geraet) ctx.waitUntil(env.ERINNERUNG.get(env.ERINNERUNG.idFromName(geraet)).neuePost(uebersicht(r.plan)));
           return { text: `Abgelegt: ${uebersicht(r.plan)}. Noch nicht eingetragen: Der Nutzer muss es in der App bestätigen.${r.hinweise.length ? `\nHinweise:\n- ${r.hinweise.join("\n- ")}` : ""}` };
@@ -199,7 +199,7 @@ async function lesenAnfragen(kasten, token, an, args, env, ctx) {
   if (!r.anfrage) return { fehler: true, text: `Keine Anfrage gestellt:\n- ${r.fehler.join("\n- ")}` };
   // Der private Teil des Einmalschlüssels steckt nur im Abrufcode. Der Server merkt sich davon bloss eine Prüfsumme.
   const id = zufall(8), paar = await einmalPaar(), code = `${id}.${paar.d}`;
-  if (!(await kasten.anfragen(token, id, await einwerfen({ _lesen: { pub: paar.pub, anfrage: r.anfrage } }, an.pub), paar.pub, await hash(code)))) return { fehler: true, text: "Es sind schon zu viele Nachrichten offen. Der Nutzer soll sie zuerst in der App bearbeiten." };
+  if (!(await kasten.anfragen(token, id, await einwerfen({ _lesen: { pub: paar.pub, anfrage: r.anfrage } }, an.pub), paar.pub, await hash(code)))) return { fehler: true, text: "Es sind schon zu viele Nachrichten offen. Der Nutzer soll zuerst die App öffnen." };
   const geraet = await kasten.geraet();
   if (geraet) ctx.waitUntil(env.ERINNERUNG.get(env.ERINNERUNG.idFromName(geraet)).neuePost("", true));
   return { text: `Anfrage gestellt. Abrufcode: ${code}\nBitte den Nutzer, sie in der Kalorien-App freizugeben, und rufe dann lesen_abholen mit diesem Code auf. Die Anfrage gilt 24 Stunden.` };
@@ -288,7 +288,7 @@ export class Tresor extends DurableObject {
   async loeschen(quelle) { const alt = await this.liste(), neu = alt.filter((s) => s.quelle !== quelle); await this.ctx.storage.put("staende", neu); await this.aufraeumen(alt.filter((s) => s.quelle === quelle)); }
 }
 
-// Ein Briefkasten pro Server. Inhalt ist versiegelt und verfällt nach 7 Tagen.
+// Ein Briefkasten pro Server. Inhalt ist versiegelt, wird nach dem Abholen durch das iPhone gelöscht und verfällt sonst nach 7 Tagen.
 // Leseanfragen (lese:<id>) liegen daneben: 24 Stunden gültig, die Antwort wird beim Abholen gelöscht.
 const FRIST = 7 * 86400e3, PLATZ = 30, LESEFRIST = 86400e3, LESEPLATZ = 5;
 export class Briefkasten extends DurableObject {
