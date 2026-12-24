@@ -20,7 +20,7 @@ import { mengeText, portionenText, rezeptEintrag, rezeptFuerClaude, schrittTeile
 import { ausBild, kameraStarten, normal, pruefziffer } from "./scan.js";
 import { datumText, esc, MAHLZEITEN, mahlzeitName, n0, n1, neueId, plusTage, tag, tagName, eingabe, feldwert } from "./util.js";
 
-const VERSION = "2.4.0";
+const VERSION = "2.5.0";
 const $ = (s, w = document) => w.querySelector(s);
 const ansicht = $("#ansicht"), tabs = $("#tabs"), blatt = $("#blatt"), kamera = $("#kamera");
 
@@ -581,6 +581,17 @@ blatt.addEventListener("touchend", zugEnde); blatt.addEventListener("touchcancel
 const zu = () => blatt.open && blatt.close();
 const mzWahl = (akt) => `<div class="chips" role="group" aria-label="Mahlzeit">${MAHLZEITEN.map(([k, n]) => `<button type="button" class="chip" data-tun="mz" data-mz="${k}" aria-pressed="${k === akt}">${n}</button>`).join("")}</div>`;
 
+// Unter einem bestehenden Eintrag: dasselbe nochmal, ohne danach zu suchen
+const eintragKnoepfe = (e) => !e ? "" : `${e.offen ? "" : e.datum === tag() ? '<button type="button" class="knopf zweit" data-tun="wiederholen">Nochmal eintragen</button>' : `<button type="button" class="knopf zweit" data-tun="wiederholen" data-heute="1">Heute nochmal eintragen</button><button type="button" class="knopf zweit" data-tun="wiederholen">Am selben Tag nochmal</button>`}<button type="button" class="knopf text" data-tun="loeschen">Eintrag löschen</button>`;
+async function wiederhole(e, datum, mahlzeit) {
+  const neu = { ...e, id: neueId(), datum, mahlzeit, erstellt: Date.now() }, ae = [["eintraege", "put", neu]];
+  // Wer Gescanntes vom Vorrat abzieht, will das auch beim zweiten Mal
+  const vx = D.vorratAbzug && e.lm?.code && e.g && D.vorrat.find((x) => !x.weg && x.n > 0 && x.code === e.lm.code), pk = vx && (vx.packung || e.lm.packung);
+  if (pk) ae.push(...vorratAenderung(vx, -e.g / pk));
+  const zurueck = ae.map(([s, , x]) => { const alt = s !== "eintraege" && D[s].find((y) => y.id === x.id); return s === "eintraege" ? [s, "del", x.id] : [s, "put", alt || { ...x, weg: true }]; });
+  await sichern(ae);
+  melde(`${e.name} ${datum === tag() ? "" : `am ${datumText(datum, { day: "numeric", month: "long" })} `}nochmal eingetragen`, "Rückgängig", () => sichern(zurueck.map(([s, a, x]) => (s === "eintraege" ? [s, a, x] : [s, a, { ...x, t: Date.now() }]))));
+}
 function zuletzt() {
   const m = new Map();
   for (const e of [...D.eintraege].sort((a, b) => (b.erstellt || 0) - (a.erstellt || 0))) {
@@ -591,7 +602,8 @@ function zuletzt() {
   }
   return [...m.values()];
 }
-const lmZeile = (l, i) => l.rest ? restZeile(l.rest) : `<li><button data-tun="waehlen" data-i="${i}"><span><span class="name">${esc(l.name)}</span><small>${l.vorlage ? "Favorit" : l.rezept ? "Dein Rezept" : `${l.marke ? esc(l.marke) + ", " : ""}${n0(l.kcal)} kcal pro 100 ${l.einheit}`}</small></span>${l.rezept || l.vorlage ? `<span class="wert">${n0(l.kcal)}</span>` : zeichen(ampelLebensmittel(l))}</button></li>`;
+const altZeile = (e) => `<li><button data-tun="nochmal" data-id="${esc(e.id)}"><span><span class="name">${esc(e.name)}</span>${e.menge ? `<small>${esc(e.menge)}</small>` : ""}</span><span class="wert">${n0(e.kcal)}</span></button></li>`;
+const lmZeile = (l, i) => l.rest ? restZeile(l.rest) : l.alt ? altZeile(l.alt) : `<li><button data-tun="waehlen" data-i="${i}"><span><span class="name">${esc(l.name)}</span><small>${l.vorlage ? "Favorit" : l.rezept ? "Dein Rezept" : `${l.marke ? esc(l.marke) + ", " : ""}${n0(l.kcal)} kcal pro 100 ${l.einheit}`}</small></span>${l.rezept || l.vorlage ? `<span class="wert">${n0(l.kcal)}</span>` : zeichen(ampelLebensmittel(l))}</button></li>`;
 
 function hinzuBlatt() {
   S.treffer = [];
@@ -606,7 +618,7 @@ function suchen(q) {
   if (!w.length) {
     const z = zuletzt();
     const re = resteDa(D.vorrat), kopf = (re.length ? `<h2>Reste zuerst</h2><ul class="liste" style="margin-bottom:1.25rem">${re.map(restZeile).join("")}</ul>` : "") + schnellHtml();
-    ziel.innerHTML = kopf + (z.length ? `<h2>Zuletzt gegessen</h2><ul class="liste">${z.map((e) => `<li><button data-tun="nochmal" data-id="${esc(e.id)}"><span><span class="name">${esc(e.name)}</span>${e.menge ? `<small>${esc(e.menge)}</small>` : ""}</span><span class="wert">${n0(e.kcal)}</span></button></li>`).join("")}</ul>` : '<p class="leise">Rund 180 Grundnahrungsmittel sind auch ohne Internet dabei. Alles, was du scannst, kommt dazu.</p>');
+    ziel.innerHTML = kopf + (z.length ? `<h2>Zuletzt gegessen</h2><ul class="liste">${z.map(altZeile).join("")}</ul>` : '<p class="leise">Rund 180 Grundnahrungsmittel sind auch ohne Internet dabei. Alles, was du scannst, kommt dazu.</p>');
     return;
   }
   const passt = (l) => { const t = falten(l.name + " " + l.marke); return w.every((x) => t.includes(x)); };
@@ -614,7 +626,9 @@ function suchen(q) {
   const rz = D.rezepte.filter((r) => r.naehr).map((r) => ({ rezept: r, name: r.name, marke: "", kcal: r.naehr.kcal }));
   const vl = D.vorlagen.map((v) => ({ vorlage: v, name: v.name, marke: "", kcal: summe(v.eintraege).kcal }));
   const re = resteDa(D.vorrat).map((x) => ({ rest: x, name: x.name, marke: "" }));
-  S.treffer = [...re, ...vl, ...rz, ...D.produkte, ...BASIS].filter(passt).sort((a, b) => rang(a) - rang(b)).slice(0, 25);
+  // Frühere Einträge ohne eigenes Produkt oder Rezept, etwa von Claude: neueste Fassung je Name und Menge
+  const ev = new Map(); for (const e of D.eintraege) if (!e.offen && !e.lm && !e.rz) { const k = falten(`${e.name}|${e.menge || ""}`); if (!((ev.get(k)?.alt.erstellt || 0) > (e.erstellt || 0))) ev.set(k, { alt: e, name: e.name, marke: "" }); }
+  S.treffer = [...re, ...ev.values(), ...vl, ...rz, ...D.produkte, ...BASIS].filter(passt).sort((a, b) => rang(a) - rang(b)).slice(0, 25);
   ziel.innerHTML = `<ul class="liste">${S.treffer.map(lmZeile).join("")}</ul>${S.treffer.length ? "" : '<p class="leise">Auf dem Gerät nicht gefunden.</p>'}<div id="online"><button class="knopf zweit" style="margin-top:.75rem" data-tun="onlineSuche">Online nach „${esc(q.trim())}“ suchen</button></div>`;
 }
 async function holen(urls) {
@@ -647,7 +661,7 @@ function portionBlatt(l, eintrag) {
     <div class="gitter"><div class="feld"><label for="stueck">Anzahl</label>${stepper("stueck", n)}</div><label class="feld">Größe in ${l.einheit}<input id="menge" type="text" inputmode="decimal" value="${feldwert(menge)}" autocomplete="off"></label></div>
     <div class="chips">${ch.map(([m, t]) => `<button type="button" class="chip" data-tun="menge" data-m="${m}">${t ? `${t} (${n0(m)} ${l.einheit})` : `${n0(m)} ${l.einheit}`}</button>`).join("")}</div>
     <div class="rechnung" id="rechnung"></div>${mzWahl(S.mahlzeit)}${eintrag ? "" : vorratSchalter(l)}<p class="fehler" role="alert" hidden></p>
-    <button class="knopf">${eintrag && !eintrag.offen ? "Speichern" : "Eintragen"}</button>${eintrag ? '<button type="button" class="knopf text" data-tun="loeschen">Eintrag löschen</button>' : ""}</form>`);
+    <button class="knopf">${eintrag && !eintrag.offen ? "Speichern" : "Eintragen"}</button>${eintragKnoepfe(eintrag)}</form>`);
   rechnen(); $("#menge").addEventListener("input", rechnen); $("#stueck").addEventListener("input", rechnen);
 }
 /* ---------- Reste ---------- */
@@ -699,7 +713,7 @@ function rezeptPortionBlatt(r, eintrag, restVon = null) {
   S.restVon = restVon; S.wahl = { r, eintrag };
   oeffne(r.name, `<form data-form="rezeptPortion" class="stapel" style="gap:1rem"><div class="feld"><label for="anzahl">Wie viele Portionen?</label>${stepper("anzahl", eintrag?.anzahl ?? 1)}</div>
     <div class="chips">${[0.5, 1, 1.5, 2].map((n) => `<button type="button" class="chip" data-tun="anzahl" data-n="${n}">${mengeText(n, "")}</button>`).join("")}</div>
-    <div class="rechnung" id="rechnung"></div>${mzWahl(S.mahlzeit)}<button class="knopf">${eintrag ? "Speichern" : "Eintragen"}</button>${eintrag ? '<button type="button" class="knopf text" data-tun="loeschen">Eintrag löschen</button>' : ""}</form>`);
+    <div class="rechnung" id="rechnung"></div>${mzWahl(S.mahlzeit)}<button class="knopf">${eintrag ? "Speichern" : "Eintragen"}</button>${eintragKnoepfe(eintrag)}</form>`);
   rezeptRechnen(); $("#anzahl").addEventListener("input", rezeptRechnen);
 }
 function rezeptRechnen() {
@@ -732,7 +746,7 @@ function selbstBlatt(eintrag) {
     <label class="feld">Was hast du gegessen?<input name="name" required maxlength="120" autocomplete="off" value="${esc(name)}"></label>
     <div class="gitter">${nf("kcal", "Kalorien (kcal)", e.kcal, true)}<label class="feld">Menge (freiwillig)<input name="menge" maxlength="60" autocomplete="off" value="${esc(e.menge ?? "")}"></label></div>
     <div class="gitter drei">${nf("eiweiss", "Eiweiß (g)", e.eiweiss)}${nf("kohlenhydrate", "KH (g)", e.kohlenhydrate)}${nf("fett", "Fett (g)", e.fett)}</div>
-    ${mzWahl(S.mahlzeit)}<p class="fehler" role="alert" hidden></p><button class="knopf">${eintrag ? "Speichern" : "Eintragen"}</button>${eintrag ? '<button type="button" class="knopf text" data-tun="loeschen">Eintrag löschen</button>' : ""}</form>`);
+    ${mzWahl(S.mahlzeit)}<p class="fehler" role="alert" hidden></p><button class="knopf">${eintrag ? "Speichern" : "Eintragen"}</button>${eintragKnoepfe(eintrag)}</form>`);
 }
 function produktBlatt(code, grund, eintrag) {
   S.wahl = { code, eintrag };
@@ -740,7 +754,7 @@ function produktBlatt(code, grund, eintrag) {
     <label class="feld">Name<input name="name" required maxlength="120" autocomplete="off"></label>
     <div class="gitter">${nf("kcal", "kcal pro 100 g", "", true)}${nf("eiweiss", "Eiweiß (g)")}${nf("kohlenhydrate", "Kohlenhydrate (g)")}${nf("fett", "Fett (g)")}${nf("portion", "1 Portion (g)")}</div>
     <p class="fehler" role="alert" hidden></p><button class="knopf">Weiter zur Menge</button>
-    ${!navigator.onLine && !eintrag ? '<button type="button" class="knopf zweit" data-tun="merken">Merken und später laden</button>' : ""}${eintrag ? '<button type="button" class="knopf text" data-tun="loeschen">Eintrag löschen</button>' : ""}</form>`);
+    ${!navigator.onLine && !eintrag ? '<button type="button" class="knopf zweit" data-tun="merken">Merken und später laden</button>' : ""}${eintragKnoepfe(eintrag)}</form>`);
 }
 
 /* ---------- Scannen ---------- */
@@ -917,7 +931,8 @@ const TUN = {
   hinzu: (b) => { S.mahlzeit = b.dataset.mz; hinzuBlatt(); },
   selbst: () => selbstBlatt(), onlineSuche,
   waehlen: (b) => { const l = S.treffer[+b.dataset.i]; l.vorlage ? vorlageEintragen(l.vorlage) : l.rezept ? rezeptPortionBlatt(l.rezept) : portionBlatt(l); },
-  nochmal: async (b) => { const e = D.eintraege.find((x) => x.id === b.dataset.id); zu(); await sichern([["eintraege", "put", { ...e, id: neueId(), datum: S.datum, mahlzeit: S.mahlzeit, erstellt: Date.now() }]]); melde(`${e.name} eingetragen`); },
+  nochmal: async (b) => { const e = D.eintraege.find((x) => x.id === b.dataset.id); zu(); await wiederhole(e, S.datum, S.mahlzeit); },
+  wiederholen: async (b) => { const e = S.wahl.eintrag, d = b.dataset.heute ? tag() : e.datum; zu(); if (b.dataset.heute) S.datum = d; await wiederhole(e, d, S.mahlzeit); },
   bearbeiten: (b) => { const e = D.eintraege.find((x) => x.id === b.dataset.id); S.mahlzeit = e.mahlzeit; e.offen ? produktBlatt(e.code, "Die Nährwerte fehlen noch.", e) : e.rz ? rezeptPortionBlatt(e.rz, e) : e.lm ? portionBlatt(e.lm, e) : selbstBlatt(e); },
   loeschen: async () => { const e = S.wahl.eintrag; zu(); await sichern([["eintraege", "del", e.id]]); melde("Eintrag gelöscht", "Rückgängig", () => sichern([["eintraege", "put", e]])); },
   mz: (b) => { S.mahlzeit = b.dataset.mz; b.parentNode.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b)); },

@@ -1,5 +1,5 @@
 // Bei jeder Änderung an der App VERSION erhöhen, dann laden die Handys die neue Fassung.
-const VERSION = "2.4.0";
+const VERSION = "2.5.0";
 const CACHE = "app-" + VERSION;
 const DATEIEN = [
   "/", "/app.css", "/manifest.webmanifest",
