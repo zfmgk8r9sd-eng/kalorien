@@ -16,7 +16,7 @@ export const WERKZEUG = {
   inputSchema: {
     type: "object", additionalProperties: false,
     properties: {
-      eintraege: liste(objekt({ name: wort(), menge: wort("z. B. 1 Teller, ca. 400 g"), datum: DATUM, mahlzeit: MAHLZEIT, ...NAEHR }, ["name", "kcal"]), "Gegessenes. Werte gelten für die gegessene Menge."),
+      eintraege: liste(objekt({ name: wort(), menge: wort("z. B. 1 Teller, ca. 400 g"), datum: DATUM, mahlzeit: MAHLZEIT, ...NAEHR, alkohol: zahl("Gramm reiner Alkohol, nur bei alkoholischen Getränken") }, ["name", "kcal"]), "Gegessenes. Werte gelten für die gegessene Menge."),
       wasser: liste(objekt({ ml: zahl(), datum: DATUM }, ["ml"]), "Wird zum Tag dazugezählt."),
       koerper: liste(objekt({ datum: DATUM, gewicht_kg: zahl(), kfa: zahl("Körperfett in Prozent"), umfang: t("object", "Umfänge in cm: hals, schultern, brust, taille, bauch, huefte, oberarm_links, oberarm_rechts, oberschenkel_links, oberschenkel_rechts, wade_links, wade_rechts", { additionalProperties: { type: "number" } }) }), "Nur gemessene Werte."),
       ziele: objekt({ ...NAEHR, kcal: zahl("mindestens 1200"), wasser_ml: zahl(), gewicht_kg: zahl() }, [], "Tagesziele. Ersetzt nur genannte Werte."),

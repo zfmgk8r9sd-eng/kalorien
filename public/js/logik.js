@@ -1,5 +1,6 @@
 // Reine Logik ohne Browser-Abhängigkeiten, damit sie testbar bleibt.
-import { EMOJI, tagesAmpel } from "./ampel.js";
+import { alkoholGramm } from "./alkohol.js";
+import { EMOJI, gesamt, tagesAmpel } from "./ampel.js";
 import { koerperSauber, MASSE, mass, massOk } from "./koerper.js";
 import { artikel, tageAusText } from "./liste.js";
 import { belegSauber, letzterPreis, monat, postenSumme, preise } from "./haushalt.js";
@@ -12,10 +13,10 @@ export const STANDARD_ZIELE = { kcal: 2000, eiweiss: 100, kohlenhydrate: 230, fe
 export const MAKROS = [["eiweiss", "Eiweiß"], ["kohlenhydrate", "Kohlenhydrate"], ["fett", "Fett"]];
 
 export function summe(eintraege) {
-  const s = { kcal: 0, eiweiss: 0, kohlenhydrate: 0, fett: 0, offen: 0 };
+  const s = { kcal: 0, eiweiss: 0, kohlenhydrate: 0, fett: 0, alkohol: 0, offen: 0 };
   for (const e of eintraege) {
     if (e.offen) { s.offen++; continue; }
-    s.kcal += e.kcal || 0; s.eiweiss += e.eiweiss || 0; s.kohlenhydrate += e.kohlenhydrate || 0; s.fett += e.fett || 0;
+    s.kcal += e.kcal || 0; s.eiweiss += e.eiweiss || 0; s.kohlenhydrate += e.kohlenhydrate || 0; s.fett += e.fett || 0; s.alkohol += alkoholGramm(e);
   }
   return s;
 }
@@ -30,7 +31,7 @@ export function zieleAm(liste, datum) {
 export function portion(l, menge) {
   const f = menge / 100;
   const r = (x) => Math.round((x || 0) * f * 10) / 10;
-  return { kcal: Math.round((l.kcal || 0) * f), eiweiss: r(l.eiweiss), kohlenhydrate: r(l.kohlenhydrate), fett: r(l.fett) };
+  return { kcal: Math.round((l.kcal || 0) * f), eiweiss: r(l.eiweiss), kohlenhydrate: r(l.kohlenhydrate), fett: r(l.fett), ...(typeof l.alkohol === "number" ? { alkohol: r(l.alkohol) } : {}) };
 }
 
 // Produkt von Open Food Facts in unser Format bringen. null, wenn keine Kalorien vorhanden sind.
@@ -48,7 +49,7 @@ export function ausOFF(p, code) {
   const serv = zahl(p.serving_quantity);
   return {
     code: String(p.code || code || ""), name: String(name), marke: marke && !String(name).toLowerCase().includes(marke.toLowerCase()) ? marke : "",
-    kcal: Math.round(kcal), eiweiss: g("proteins_100g"), kohlenhydrate: g("carbohydrates_100g"), fett: g("fat_100g"),
+    kcal: Math.round(kcal), eiweiss: g("proteins_100g"), kohlenhydrate: g("carbohydrates_100g"), fett: g("fat_100g"), ...(g("alcohol_100g") > 0 && g("alcohol_100g") <= 100 ? { alkohol: Math.round(g("alcohol_100g") * 7.89) / 10 } : {}), // % vol in g pro 100 ml
     portion: serv > 0 && serv < 2000 ? serv : null, packung: pack > 0 && pack <= 5000 ? pack : null,
     einheit: /\d\s*(ml|cl|dl|l)\b/i.test(mengeText) ? "ml" : "g", quelle: "off",
   };
@@ -117,8 +118,8 @@ export function importPruefen(text, vorhandeneIds = new Set(), heute = tag()) {
     if (!name || kcal == null) { fehler.push(`${wo}: Name oder Kalorien fehlen.`); continue; }
     const d = datum(e.datum, wo); if (!d) continue;
     const mz = MZ[String(e.mahlzeit || "").toLowerCase().trim()] || (e.mahlzeit ? "snack" : mahlzeitNachUhr());
-    const x = { id: neueId(), datum: d, mahlzeit: mz, name, menge: String(e.menge || "").slice(0, 60), kcal: Math.round(kcal), eiweiss: wert(e.eiweiss, 1000) ?? 0, kohlenhydrate: wert(e.kohlenhydrate, 2000) ?? 0, fett: wert(e.fett, 1000) ?? 0, quelle: "claude" };
-    const ausMakros = x.eiweiss * 4 + x.kohlenhydrate * 4 + x.fett * 9;
+    const x = { id: neueId(), datum: d, mahlzeit: mz, name, menge: String(e.menge || "").slice(0, 60), kcal: Math.round(kcal), eiweiss: wert(e.eiweiss, 1000) ?? 0, kohlenhydrate: wert(e.kohlenhydrate, 2000) ?? 0, fett: wert(e.fett, 1000) ?? 0, ...(e.alkohol != null && wert(e.alkohol, 500) != null ? { alkohol: wert(e.alkohol, 500) } : {}), quelle: "claude" };
+    const ausMakros = x.eiweiss * 4 + x.kohlenhydrate * 4 + x.fett * 9 + alkoholGramm(x) * 7;
     if (ausMakros > 60 && x.kcal > 60 && Math.abs(ausMakros - x.kcal) / x.kcal > 0.35) hinweise.push(`${name}: Kalorien und Nährwerte passen nicht zusammen (aus den Nährwerten ergeben sich ca. ${n0(ausMakros)} kcal).`);
     if (d > plusTage(heute, 7) || d < plusTage(heute, -60)) hinweise.push(`${name}: Das Datum ${d} liegt weit weg von heute.`);
     plan.eintraege.push(x);
@@ -224,10 +225,10 @@ export function exportFuerClaude({ tage, heute, eintraege, tagesdaten, ziele, no
     const es = eintraege.filter((e) => e.datum === d), t = tagesdaten.find((x) => x.datum === d);
     if (!es.length && !t) { if (d === heute) out.tage.push({ datum: d, eintraege: [] }); continue; }
     const s = summe(es);
-    const x = { datum: d, total: { kcal: Math.round(s.kcal), eiweiss: Math.round(s.eiweiss), kohlenhydrate: Math.round(s.kohlenhydrate), fett: Math.round(s.fett) }, wasser_ml: t?.wasser || 0 };
+    const x = { datum: d, total: { kcal: Math.round(s.kcal), eiweiss: Math.round(s.eiweiss), kohlenhydrate: Math.round(s.kohlenhydrate), fett: Math.round(s.fett), ...(s.alkohol ? { alkohol: Math.round(s.alkohol) } : {}) }, wasser_ml: t?.wasser || 0 };
     if (t?.gewicht) x.gewicht_kg = t.gewicht;
     if (t?.koerper) { const { kfa, ...umfang } = koerperSauber(t.koerper); if (kfa) x.kfa = kfa; if (Object.keys(umfang).length) x.umfang_cm = umfang; }
-    if (tage <= 7) x.eintraege = es.map((e) => ({ id: e.id, mahlzeit: e.mahlzeit, name: e.name, menge: e.menge || undefined, ...(e.offen ? { offen: "Nährwerte noch unbekannt" } : { kcal: e.kcal, eiweiss: e.eiweiss, kohlenhydrate: e.kohlenhydrate, fett: e.fett }) }));
+    if (tage <= 7) x.eintraege = es.map((e) => ({ id: e.id, mahlzeit: e.mahlzeit, name: e.name, menge: e.menge || undefined, ...(e.offen ? { offen: "Nährwerte noch unbekannt" } : { kcal: e.kcal, eiweiss: e.eiweiss, kohlenhydrate: e.kohlenhydrate, fett: e.fett, ...(alkoholGramm(e) ? { alkohol: Math.round(alkoholGramm(e)) } : {}) }) }));
     out.tage.push(x);
   }
   const s = summe(eintraege.filter((e) => e.datum === heute));
@@ -250,7 +251,7 @@ export function sicherungPruefen(d) {
   if (d?.app !== "kalorien-sicherung" || !Array.isArray(d.eintraege) || !Array.isArray(d.kv)) return null;
   const s = (x, n = 200) => (typeof x === "string" ? x.slice(0, n) : ""), z = (x, max = 1e5) => (typeof x === "number" && x >= 0 && x <= max ? x : 0), zn = (x, max) => z(x, max) || null;
   const id = (x) => typeof x === "string" && /^[a-zA-Z0-9]{1,40}$/.test(x), mz = (x) => ["fruehstueck", "mittag", "abend", "snack"].includes(x), zeit = (x) => (typeof x === "number" && x > 0 && x < 1e14 ? x : 0);
-  const naehr = (x) => ({ kcal: z(x?.kcal, 20000), eiweiss: z(x?.eiweiss), kohlenhydrate: z(x?.kohlenhydrate), fett: z(x?.fett) });
+  const naehr = (x) => ({ kcal: z(x?.kcal, 20000), eiweiss: z(x?.eiweiss), kohlenhydrate: z(x?.kohlenhydrate), fett: z(x?.fett), ...(typeof x?.alkohol === "number" ? { alkohol: z(x.alkohol, 1000) } : {}) });
   const produkt = (x) => ({ code: s(x.code, 60), name: s(x.name), marke: s(x.marke), ...naehr(x), portion: zn(x.portion), packung: zn(x.packung), einheit: x.einheit === "ml" ? "ml" : "g", ...(x.quelle ? { quelle: s(x.quelle, 20) } : {}) });
   // Inhalt eines Eintrags ohne Tag und Mahlzeit, auch für Favoriten
   const posten = (x) => ({ name: s(x.name), menge: s(x.menge, 60), ...naehr(x), ...(x.quelle ? { quelle: s(x.quelle, 20) } : {}), ...(x.lm && z(x.g) ? { g: z(x.g), lm: produkt(x.lm), ...(z(x.stueck, 99) ? { stueck: x.stueck } : {}) } : {}), ...(x.rz && id(x.rz.id) ? { anzahl: z(x.anzahl, 50) || 1, rz: { id: x.rz.id, name: s(x.rz.name), naehr: naehr(x.rz.naehr) } } : {})  });
@@ -338,14 +339,14 @@ export function einkaufAnfrage({ heute, plan, rezepte, liste: ein, laeden, vorra
 }
 
 /* ---------- Abend-Zusammenfassung ---------- */
-export function zusammenfassung(eintraege, tagesdaten, z) {
+export function zusammenfassung(eintraege, tagesdaten, z, woche) {
   const s = summe(eintraege), w = tagesdaten?.wasser || 0;
   if (!eintraege.length) return { titel: "Heute noch nichts eingetragen", text: w ? `Wasser: ${n1(w / 1000)} von ${n1(z.wasser_ml / 1000)} l. Magst du dein Essen noch nachtragen?` : "Magst du dein Essen von heute noch nachtragen?" };
   const rest = Math.round(z.kcal - s.kcal);
-  const am = tagesAmpel(s, w, z, true), e = (k) => EMOJI[am[k].stufe];
-  const titel = `${e("kcal")} ${n0(s.kcal)} von ${n0(z.kcal)} kcal`;
+  const am = tagesAmpel(s, w, z, true, woche), g = gesamt(am, s, z, true), e = (k) => EMOJI[am[k].stufe];
+  const titel = `${EMOJI[g.stufe]} ${g.wort}, ${n0(s.kcal)} von ${n0(z.kcal)} kcal`;
   const zeilen = [
-    rest >= 0 ? `Noch ${n0(rest)} kcal übrig.` : `${n0(-rest)} kcal über dem Ziel.`,
+    `${e("kcal")} ` + (rest >= 0 ? `Noch ${n0(rest)} kcal übrig.` : `${n0(-rest)} kcal über dem Ziel.`),
     `${e("eiweiss")} Eiweiß ${n0(s.eiweiss)}/${n0(z.eiweiss)} g`,
     `${e("kohlenhydrate")} Kohlenhydrate ${n0(s.kohlenhydrate)}/${n0(z.kohlenhydrate)} g, ${e("fett")} Fett ${n0(s.fett)}/${n0(z.fett)} g`,
     `${e("wasser")} Wasser ${n1(w / 1000)}/${n1(z.wasser_ml / 1000)} l`,
@@ -355,7 +356,7 @@ export function zusammenfassung(eintraege, tagesdaten, z) {
 }
 
 /* ---------- Projektanweisung für Claude ---------- */
-export const ANWEISUNG_VERSION = 10;
+export const ANWEISUNG_VERSION = 11;
 export const PROJEKTANWEISUNG = `Du bist mein persönlicher Ernährungscoach. Ich führe mein Tagebuch in einer eigenen Kalorien-App auf dem iPhone. Alles, was du dort liest oder einträgst, bestätige ich vorher in der App. Ohne Verbindung kopiere ich dir meinen Stand als JSON, und du antwortest mit JSON, das ich in der App einfüge.
 
 SO ARBEITEST DU
@@ -364,6 +365,7 @@ SO ARBEITEST DU
 - Beschreibe oder fotografiere ich Essen, schätze Menge und Nährwerte. Nenne deine wichtigste Annahme in einem Satz und gib danach sofort das JSON aus. Frage nur nach, wenn die Antwort das Ergebnis stark verändern würde.
 - Steht dir das Werkzeug in_app_ablegen (Connector Kalorien-App) zur Verfügung, lege die Daten damit ab statt sie als Code-Block auszugeben, einmal pro Antwort. Sag kurz dazu, dass ich in der App bestätigen muss. Ohne das Werkzeug gib das JSON als Code-Block aus.
 - Brauchst du meinen Stand, nutze lesen_anfragen mit den nötigen Bereichen und einem kurzen Grund. Ich gebe in der App frei, danach holst du die Daten mit lesen_abholen und dem Abrufcode. Das geht nur einmal, merke dir die Inhalte in diesem Chat. Für einzelne Tage nimm umfang voll, dann stehen auch die ids dabei. Für Wochen und Monate reicht umfang kurz. Fehlen die Werkzeuge, bitte mich, den Stand zu kopieren.
+- Enthält ein Getränk oder Gericht Alkohol, gib unter alkohol die Gramm reinen Alkohol an (0,5 l Bier mit 5 % sind etwa 20 g). Die App rechnet ihn in die Tagesbewertung ein. Erwähne Alkohol sachlich und ohne Vorwurf.
 - Schicke ich dir meinen Stand, werte ihn aus: Was läuft gut, was ist der eine nächste Schritt? Schlage passende Mahlzeiten für den Rest des Tages vor.
 - Beurteile Gewicht, Körperfett und Umfänge zusammen und über mehrere Wochen. Körperfettwaagen schwanken stark, einzelne Messungen sagen wenig. Kommentiere meinen Körper nie wertend.
 - Beurteile Trends über 7 Tage oder mehr, nicht einzelne Tage. Kein schlechtes Gewissen, keine Strafen, kein Ausgleichen durch Weglassen von Mahlzeiten.
@@ -413,7 +415,8 @@ Die Felder gelten auch für das Werkzeug. Ohne Werkzeug gib immer genau einen Co
   "app": "kalorien",
   "version": 1,
   "eintraege": [
-    { "datum": "2026-01-31", "mahlzeit": "mittag", "name": "Käsespätzle mit Salat", "menge": "1 Teller, ca. 400 g", "kcal": 720, "eiweiss": 26, "kohlenhydrate": 88, "fett": 29 }
+    { "datum": "2026-01-31", "mahlzeit": "mittag", "name": "Käsespätzle mit Salat", "menge": "1 Teller, ca. 400 g", "kcal": 720, "eiweiss": 26, "kohlenhydrate": 88, "fett": 29 },
+    { "datum": "2026-01-31", "mahlzeit": "abend", "name": "Bier, Pils", "menge": "0,5 l", "kcal": 210, "eiweiss": 2.5, "kohlenhydrate": 15, "fett": 0, "alkohol": 20 }
   ],
   "wasser": [ { "datum": "2026-01-31", "ml": 500 } ],
   "gewicht": [ { "datum": "2026-01-31", "kg": 78.4 } ],

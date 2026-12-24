@@ -1,5 +1,6 @@
 // Lesen auf Anfrage: Claude bittet um Daten, der Mensch gibt sie in der App einmalig frei.
 // Prüfung der Anfrage läuft auf dem Server, das Zusammenstellen der Daten nur auf dem iPhone.
+import { alkoholGramm } from "./alkohol.js";
 import { preisExport, planNaehr, summe, vorratExport, zieleAm } from "./logik.js";
 import { koerperSauber } from "./koerper.js";
 import { monat } from "./haushalt.js";
@@ -27,12 +28,13 @@ const zeitraum = (a) => { const o = { day: "numeric", month: "long" }; return a.
 export const bereichText = (b, a) => BEREICHE[b] + (MIT_ZEITRAUM.includes(b) ? zeitraum(a) : "");
 
 const rund = (s) => ({ kcal: Math.round(s.kcal || 0), eiweiss: Math.round(s.eiweiss || 0), kohlenhydrate: Math.round(s.kohlenhydrate || 0), fett: Math.round(s.fett || 0) });
+const alk = (g) => (g ? { alkohol: Math.round(g) } : {});
 const imZeitraum = (l, a) => l.filter((x) => x.datum >= a.von && x.datum <= a.bis);
 function tagebuch(a, d) {
   const out = [];
   for (let t = a.von; t <= a.bis; t = plusTage(t, 1)) {
     const es = d.eintraege.filter((e) => e.datum === t), w = d.tage.find((x) => x.datum === t)?.wasser || 0; if (!es.length && !w) continue;
-    out.push({ datum: t, total: rund(summe(es)), wasser_ml: w, ...(a.umfang === "voll" ? { eintraege: es.map((e) => ({ id: e.id, mahlzeit: e.mahlzeit, name: e.name, menge: e.menge || undefined, ...(e.offen ? { offen: "Nährwerte noch unbekannt" } : rund(e)) })) } : {}) });
+    out.push({ datum: t, total: { ...rund(summe(es)), ...alk(summe(es).alkohol) }, wasser_ml: w, ...(a.umfang === "voll" ? { eintraege: es.map((e) => ({ id: e.id, mahlzeit: e.mahlzeit, name: e.name, menge: e.menge || undefined, ...(e.offen ? { offen: "Nährwerte noch unbekannt" } : { ...rund(e), ...alk(alkoholGramm(e)) }) })) } : {}) });
   }
   return out;
 }

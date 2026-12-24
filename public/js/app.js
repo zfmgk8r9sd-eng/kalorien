@@ -1,4 +1,5 @@
-import { ampelLebensmittel, tagesAmpel, zeichen } from "./ampel.js";
+import { alkoholGramm, alkoholTage, alkoholWoche } from "./alkohol.js";
+import { ALK_ARM, ALK_RISKANT, ampelLebensmittel, gesamt, GEWICHTE, tagesAmpel, zeichen } from "./ampel.js";
 import { BASIS } from "./basis.js";
 import * as DB from "./db.js";
 import { gewichtDiagramm, kalorienDiagramm, ring } from "./diagramm.js";
@@ -20,7 +21,7 @@ import { mengeText, portionenText, rezeptEintrag, rezeptFuerClaude, schrittTeile
 import { ausBild, kameraStarten, normal, pruefziffer } from "./scan.js";
 import { datumText, esc, MAHLZEITEN, mahlzeitName, n0, n1, neueId, plusTage, tag, tagName, eingabe, feldwert } from "./util.js";
 
-const VERSION = "2.5.0";
+const VERSION = "2.6.0";
 const $ = (s, w = document) => w.querySelector(s);
 const ansicht = $("#ansicht"), tabs = $("#tabs"), blatt = $("#blatt"), kamera = $("#kamera");
 
@@ -44,7 +45,7 @@ async function laden() {
   [D.ziele, D.notiz, D.letzterImport, D.importe, D.push, D.anweisung, D.laeden, D.listeTeil, D.kalender, D.besitzer, D.vorratAbzug, D.sicherung, D.briefkasten, D.budget, D.mitesser] = await Promise.all(["ziele", "notiz", "letzterImport", "importe", "push", "anweisung", "laeden", "liste", "kalender", "besitzer", "vorratAbzug", "sicherung", "briefkasten", "budget", "mitesser"].map(DB.kv));
   D.ziele ??= []; D.importe ??= []; D.post = postGueltig(await DB.kv("post"));
   if (D.laeden) D.laeden.laeden = D.laeden.laeden.filter((l) => !["Migros", "Coop", "Denner", "Volg"].includes(l)); // Auswahl aus älteren Versionen
-  D.preise = preise(D.belege);
+  D.preise = preise(D.belege); D.alk = alkoholTage(D.eintraege);
   D.rezepte.sort((a, b) => a.name.localeCompare(b.name, "de"));
 }
 async function sichern(aenderungen) {
@@ -63,7 +64,7 @@ async function zusammenfassungAblegen() {
     for (const d of [tag(), plusTage(tag(), 1)]) {
       const es = D.eintraege.filter((e) => e.datum === d), t = tagDaten(d);
       const ab = baldAb(D.vorrat, d, 1).slice(0, 4).map((x) => x.name);
-      if (es.length || t.wasser || ab.length) { out[d] = zusammenfassung(es, t, zieleAm(D.ziele, d)); if (ab.length) out[d].text += `\nBald aufbrauchen: ${ab.join(", ")}`; }
+      if (es.length || t.wasser || ab.length) { out[d] = zusammenfassung(es, t, zieleAm(D.ziele, d), alkoholWoche(D.alk, d)); if (ab.length) out[d].text += `\nBald aufbrauchen: ${ab.join(", ")}`; }
     }
     await (await caches.open("zusammenfassung")).put("/_zusammenfassung.json", new Response(JSON.stringify(out), { headers: { "Content-Type": "application/json" } }));
   } catch { /* ohne Service Worker nicht nötig */ }
@@ -76,7 +77,8 @@ const zieleSetzen = (neu, d = tag()) => [...D.ziele.filter((z) => z.ab !== d), {
 /* ---------- Ansichten ---------- */
 const spur = (ist, soll, stufe) => `<div class="spur"><i class="${stufe}" style="width:${Math.min(100, soll ? (ist / soll) * 100 : 0)}%"></i></div>`;
 const tagFertig = (d) => d < tag() || (d === tag() && new Date().getHours() >= 20);
-const ampelAm = (d) => tagesAmpel(summe(amTag(d)), tagDaten(d).wasser || 0, zieleAm(D.ziele, d), tagFertig(d));
+const ampelAm = (d) => tagesAmpel(summe(amTag(d)), tagDaten(d).wasser || 0, zieleAm(D.ziele, d), tagFertig(d), alkoholWoche(D.alk, d));
+const gesamtAm = (d) => gesamt(ampelAm(d), summe(amTag(d)), zieleAm(D.ziele, d), tagFertig(d));
 const weiterKochen = () => { const k = Kochen.stand(); return k && D.rezepte.some((r) => r.id === k.id) ? `<div class="kochtnoch kochbanner"><button class="knopf zweit" data-tun="weiterKochen">Weiterkochen: ${esc(k.name)}</button><button class="pfeil" data-tun="kochenWeg" aria-label="Kochmodus beenden">${icon("zu")}</button></div>` : ""; };
 
 const bild = (n, farbe) => `<div class="bild" data-bild="${n}" style="--b:${farbe}">${icon(n)}</div>`;
@@ -86,13 +88,13 @@ function koerperText(t) {
   return [t.gewicht && `${n1(t.gewicht)} kg`, t.koerper?.kfa && `${n1(t.koerper.kfa)} % Körperfett`, u && `${u} ${u === 1 ? "Umfang" : "Umfänge"}`].filter(Boolean).join(", ");
 }
 function heuteHtml() {
-  const d = S.datum, es = amTag(d), s = summe(es), z = zieleAm(D.ziele, d), t = tagDaten(d), g = letztesGewicht(d), rest = Math.round(z.kcal - s.kcal), am = ampelAm(d), an = es.length > 0;
+  const d = S.datum, es = amTag(d), s = summe(es), z = zieleAm(D.ziele, d), t = tagDaten(d), g = letztesGewicht(d), rest = Math.round(z.kcal - s.kcal), am = ampelAm(d), an = es.length > 0, ges = gesamtAm(d);
   const notiz = d === tag() && D.notiz && D.notiz.datum >= plusTage(d, -3) ? `<p class="notiz">${esc(D.notiz.text)}<br><span class="leise klein">Claude, ${tagName(D.notiz.datum).toLowerCase() === "heute" ? "heute" : datumText(D.notiz.datum, { day: "numeric", month: "long" })}</span></p>` : "";
   return `<header class="kopf"><div><h1>${tagName(d)}</h1><p class="leise">${datumText(d)}</p></div>
     <button class="pfeil" data-tun="tag" data-n="-1" aria-label="Vorheriger Tag">${icon("links")}</button><button class="pfeil" data-tun="tag" data-n="1" aria-label="Nächster Tag" ${d >= plusTage(tag(), 7) ? "disabled" : ""}>${icon("rechts")}</button><button class="pfeil" data-tun="tab" data-tab="mehr" aria-label="Einstellungen">${icon("mehr")}</button></header>${D.besitzer ? "" : `<button class="knopf zweit kochtnoch" data-tun="serverCode">Server mit Code schützen</button>`}${postHinweis()}${sicherungHinweis()}${weiterKochen()}
   <section class="etikett" aria-label="Tagesbilanz">
     <div class="ziffern"><span><b data-zahl="gegessen">${n0(s.kcal)}</b> gegessen</span><div class="ring">${ring(s.kcal / z.kcal, S.ring ?? 0, `${n0(s.kcal)} von ${n0(z.kcal)} Kilokalorien gegessen`)}<p><b data-zahl="rest">${n0(Math.abs(rest))}</b> ${rest >= 0 ? "kcal übrig" : "kcal darüber"}</p></div><span><b data-zahl="ziel">${n0(z.kcal)}</b> Ziel</span></div>
-    ${an ? `<button class="ampelknopf" data-tun="ampel" aria-label="Ampel: ${am.kcal.wort}. Erklärung anzeigen">${zeichen(am.kcal, true)}<span>${am.kcal.wort[0].toUpperCase() + am.kcal.wort.slice(1)}</span></button>` : '<p style="height:1rem"></p>'}
+    ${an ? `<button class="ampelknopf" data-tun="ampel" aria-label="Tagesbewertung: ${ges.wort}. ${ges.text}. Erklärung anzeigen"><span class="urteil">${zeichen(ges, true)}${ges.wort}${icon("rechts")}</span><small>${ges.text}</small></button>` : '<p style="height:1rem"></p>'}
     <dl class="naehr">${MAKROS.map(([k, n]) => `<div><dt>${n}</dt><dd>${spur(s[k], z[k], am[k].stufe)}${n0(s[k])} / ${n0(z[k])} g${an ? zeichen(am[k]) : ""}</dd></div>`).join("")}</dl>
   </section>${notiz}
   <section aria-label="Wasser und Körper">
@@ -105,6 +107,14 @@ function heuteHtml() {
 }
 
 const verlaufKopf = () => `<header class="kopf schlicht"><h1>Verlauf</h1></header><div class="segment">${[["essen", "Ernährung"], ["geld", "Ausgaben"]].map(([k, n]) => `<button data-tun="sicht" data-s="${k}" aria-pressed="${S.sicht === k}">${n}</button>`).join("")}</div>`;
+// Verlauf der Gesamtbewertung und des Alkohols
+function bewertungHtml(voll) {
+  const l = voll.map((x) => ({ d: x.d, g: gesamtAm(x.d), alk: D.alk.get(x.d) || 0 })), f = l.filter((x) => tagFertig(x.d)); if (!l.length) return "";
+  const n = (s) => f.filter((x) => x.g.stufe === s).length, w = (k, e, m) => k > 0 && `${k} ${k === 1 ? e : m}`, ohne = f.filter((x) => x.alk < 1).length, wo = alkoholWoche(D.alk, tag());
+  return `<section><h2>Tagesbewertung</h2><p class="leise klein">${f.length ? [w(n("gruen"), "guter Tag", "gute Tage"), w(n("gelb"), "gemischter Tag", "gemischte Tage"), w(n("rot"), "unausgewogener Tag", "unausgewogene Tage")].filter(Boolean).join(", ") : "Die erste Bewertung steht heute Abend fest."}</p>
+    <div class="tagegitter">${l.map((x) => `<button data-tun="tagOeffnen" data-datum="${esc(x.d)}" aria-label="${datumText(x.d)}: ${x.g.wort}">${zeichen(x.g, true)}<span>${datumText(x.d, { weekday: "short" })}<br>${datumText(x.d, { day: "numeric", month: "numeric" })}</span></button>`).join("")}</div>
+    ${f.length ? `<div class="zeile"><div><b>Alkohol</b><br><span class="leise klein">${f.length === ohne ? `Kein Alkohol an ${ohne} ${ohne === 1 ? "Tag" : "Tagen"}` : `${ohne} von ${f.length} Tagen ohne`}${wo >= 1 ? `. In den letzten 7 Tagen etwa ${n0(wo)} g, ${wo < ALK_ARM ? "laut DGE risikoarm" : wo <= ALK_RISKANT ? "laut DGE ein mittleres Risiko" : "laut DGE riskant"}` : ""}.</span></div></div>` : ""}</section>`;
+}
 function verlaufHtml() {
   if (S.sicht === "geld") return ausgabenHtml();
   const h = tag(), { svg, daten } = kalorienDiagramm({ tage: S.zeitraum, heute: h, eintraege: D.eintraege, ziele: D.ziele, gewaehlt: S.gewaehlt });
@@ -120,6 +130,7 @@ function verlaufHtml() {
     ${svg}<div class="legende"><span><i></i>Ziel</span><span>${zeichen({ stufe: "gruen" }, true)}im Rahmen</span><span>${zeichen({ stufe: "gelb" }, true)}knapp darüber, weit darunter</span><span>${zeichen({ stufe: "rot" }, true)}deutlich darüber</span></div>
     ${w ? `<div class="zeile"><div><b>${datumText(w.d)}</b><br><span class="leise zahl">${w.leer ? "Keine Einträge" : `${n0(w.kcal)} von ${n0(w.ziel)} kcal, ${w.ampel.wort}`}</span></div><button class="chip" data-tun="tagOeffnen" data-datum="${esc(w.d)}">Öffnen</button></div>` : ""}
     <details><summary>Als Tabelle ${icon("rechts")}</summary><table class="tabelle"><thead><tr><th>Tag</th><th>kcal</th><th>Eiweiß</th><th>Wasser</th></tr></thead><tbody>${[...daten].reverse().map((x) => `<tr><th scope="row">${datumText(x.d, { weekday: "short", day: "numeric", month: "numeric" })}</th><td>${x.leer ? "–" : n0(x.kcal) + zeichen(x.ampel)}</td><td>${x.leer ? "–" : n0(summe(amTag(x.d)).eiweiss) + " g"}</td><td>${tagDaten(x.d).wasser ? n1(tagDaten(x.d).wasser / 1000) + " l" : "–"}</td></tr>`).join("")}</tbody></table></details></section>
+  ${bewertungHtml(daten.filter((x) => !x.leer))}
   <section><h2>${g.length ? `${mn}: ${n1(g.at(-1).kg)} ${me}` : "Körperwerte"}</h2>
     ${g.length ? `<p class="leise klein">${g.length > 1 ? `${Math.abs(diff) < 0.05 ? "Unverändert" : `${n1(Math.abs(diff))} ${me === "%" ? "Prozentpunkte" : me} ${diff < 0 ? "weniger" : "mehr"}`} seit ${datumText(g[0].datum, { day: "numeric", month: "long" })}` : "Ab dem zweiten Wert siehst du hier den Verlauf."}</p>
       ${da.length > 1 ? `<div class="chips" style="margin-top:.75rem" role="group" aria-label="Messwert">${da.map(([k, n]) => `<button class="chip" data-tun="mass" data-mass="${k}" aria-pressed="${k === wahl}">${n}</button>`).join("")}</div>` : ""}
@@ -728,13 +739,16 @@ function kochModus(r, portionen) {
   } });
 }
 function ampelBlatt() {
-  const d = S.datum, am = ampelAm(d);
-  oeffne("So liest du die Ampel", `<table class="tabelle ampeltab"><tbody>${[["kcal", "Kalorien"], ...MAKROS, ["wasser", "Wasser"]].map(([k, n]) => `<tr><th scope="row">${n}</th><td>${am[k].wort}${zeichen(am[k], true)}</td></tr>`).join("")}</tbody></table>
-    <ul class="liste-punkte klein"><li><b>Kalorien:</b> Grün bis zum Ziel, Gelb bis 10 % darüber, danach Rot. Ist der Tag vorbei und du bist unter 70 %, wird es Gelb. Zu wenig ist auch kein Ziel.</li><li><b>Eiweiß und Wasser:</b> Grün ab 90 % des Ziels. Rot gibt es erst ab 20 Uhr, wenn du unter 60 % bist.</li><li><b>Kohlenhydrate und Fett:</b> Gelb ab 5 % und Rot ab 20 % über dem Richtwert.</li><li><b>Lebensmittel:</b> Hier zeigt die Ampel die Energiedichte. Grün heißt unter 150 kcal pro 100 g, Rot über 250. Rot heißt nicht ungesund: Auch Nüsse und Olivenöl sind energiereich.</li></ul>`);
+  const d = S.datum, am = ampelAm(d), s = summe(amTag(d)), z = zieleAm(D.ziele, d), g = gesamtAm(d), wo = alkoholWoche(D.alk, d), wa = tagDaten(d).wasser || 0;
+  const werte = { kcal: `${n0(s.kcal)} von ${n0(z.kcal)} kcal`, wasser: `${n1(wa / 1000)} von ${n1(z.wasser_ml / 1000)} l`, alkohol: s.alkohol >= 1 ? `etwa ${n0(s.alkohol)} g${wo - s.alkohol >= 1 ? `, ${n0(wo)} g in 7 Tagen` : ""}` : "" };
+  for (const [k] of MAKROS) werte[k] = `${n0(s[k])} von ${n0(z[k])} g`;
+  oeffne(g.wort, `<p class="leise">${n1(g.punkte)} von ${n0(g.max)} Punkten${g.offen.length ? ". Eiweiß und Wasser zählen erst ab 20 Uhr, wenn sie noch nicht erreicht sind" : ""}.</p>
+    <ul class="liste bewertung">${[["kcal", "Kalorien"], ["eiweiss", "Eiweiß"], ["wasser", "Wasser"], ["alkohol", "Alkohol"], ["kohlenhydrate", "Kohlenhydrate"], ["fett", "Fett"]].map(([k, n]) => `<li class="zeile"><span>${n}<small>${[werte[k], am[k].wort].filter(Boolean).join(", ")}</small></span><span class="wert">${g.offen.includes(k) ? "offen" : `${n1(GEWICHTE[k] * { gruen: 1, gelb: 0.5, rot: 0 }[am[k].stufe])} / ${GEWICHTE[k]}`}${zeichen(am[k], true)}</span></li>`).join("")}</ul>
+    <details class="karte"><summary>So wird gerechnet ${icon("rechts")}</summary><ul class="liste-punkte klein"><li>Grün gibt alle Punkte, Gelb die Hälfte, Rot keine. Ab 80 % ist es ein guter Tag, aber nur ohne Rot und ohne Alkohol. Ab 50 % ein gemischter, darunter ein unausgewogener.</li><li><b>Kalorien:</b> Grün bis 2 % über dem Ziel, Gelb bis 10 %, danach Rot. Unter 70 % wird es am Tagesende Gelb, denn zu wenig ist auch kein Ziel.</li><li><b>Eiweiß und Wasser:</b> Grün ab 90 % des Ziels, Rot unter 60 %.</li><li><b>Kohlenhydrate und Fett:</b> Gelb ab 5 % und Rot ab 20 % über dem Richtwert.</li><li><b>Alkohol:</b> Grün nur ohne. Rot über ${ALK_ARM} g am Tag oder über ${ALK_RISKANT} g in 7 Tagen. Das sind die Wochengrenzen der Deutschen Gesellschaft für Ernährung für risikoarm und riskant. 0,5 l Bier haben etwa 20 g.</li><li>Steht beim Eintrag kein Alkohol, schätzt die App ihn aus Getränk und Kalorien. Du kannst ihn im Eintrag ändern.</li><li><b>Lebensmittel:</b> Dort zeigt die Ampel nur, wie viele Kalorien in 100 g stecken.</li></ul></details>`);
 }
 function rechnen() {
   const l = S.wahl.l, m = eingabe($("#menge").value) || 0, n = eingabe($("#stueck").value) || 0, p = portion(l, Math.max(0, m * n));
-  $("#rechnung").innerHTML = `<b class="zahl">${n0(p.kcal)} kcal</b><span class="leise zahl klein">${n1(m * n)} ${l.einheit} gesamt</span><span class="leise zahl klein" style="flex-basis:100%">Eiweiß ${n1(p.eiweiss)} g, KH ${n1(p.kohlenhydrate)} g, Fett ${n1(p.fett)} g</span>`;
+  $("#rechnung").innerHTML = `<b class="zahl">${n0(p.kcal)} kcal</b><span class="leise zahl klein">${n1(m * n)} ${l.einheit} gesamt</span><span class="leise zahl klein" style="flex-basis:100%">Eiweiß ${n1(p.eiweiss)} g, KH ${n1(p.kohlenhydrate)} g, Fett ${n1(p.fett)} g${alkoholGramm({ ...l, ...p }) ? `, Alkohol etwa ${n0(alkoholGramm({ ...l, ...p }))} g` : ""}</span>`;
   for (const b of blatt.querySelectorAll("[data-tun=menge]")) b.setAttribute("aria-pressed", +b.dataset.m === m);
 }
 const nf = (k, l, v, pflicht) => `<label class="feld">${l}<input name="${k}" type="text" inputmode="decimal" autocomplete="off" value="${feldwert(v)}" ${pflicht ? "required" : ""}></label>`;
@@ -746,6 +760,7 @@ function selbstBlatt(eintrag) {
     <label class="feld">Was hast du gegessen?<input name="name" required maxlength="120" autocomplete="off" value="${esc(name)}"></label>
     <div class="gitter">${nf("kcal", "Kalorien (kcal)", e.kcal, true)}<label class="feld">Menge (freiwillig)<input name="menge" maxlength="60" autocomplete="off" value="${esc(e.menge ?? "")}"></label></div>
     <div class="gitter drei">${nf("eiweiss", "Eiweiß (g)", e.eiweiss)}${nf("kohlenhydrate", "KH (g)", e.kohlenhydrate)}${nf("fett", "Fett (g)", e.fett)}</div>
+    <label class="feld">Alkohol (g, freiwillig)<input name="alkohol" type="text" inputmode="decimal" autocomplete="off" value="${typeof e.alkohol === "number" ? feldwert(e.alkohol) || "0" : ""}" placeholder="${alkoholGramm(e) ? `geschätzt ${n0(alkoholGramm(e))}` : "nur bei Getränken mit Alkohol"}"></label>
     ${mzWahl(S.mahlzeit)}<p class="fehler" role="alert" hidden></p><button class="knopf">${eintrag ? "Speichern" : "Eintragen"}</button>${eintragKnoepfe(eintrag)}</form>`);
 }
 function produktBlatt(code, grund, eintrag) {
@@ -819,8 +834,8 @@ async function nachladen() {
 function neuerEintrag(l, groesse, n, alt) {
   const g = Math.round(groesse * n * 10) / 10, gesamt = `${n1(g)} ${l.einheit}`;
   const text = n === 1 ? gesamt : groesse === l.portion ? `${portionenText(n)} (${gesamt})` : groesse === l.packung ? `${mengeText(n, "")} ${n > 1 ? "Packungen" : "Packung"} (${gesamt})` : `${n1(n)} × ${n1(groesse)} ${l.einheit}`;
-  const { code, name, marke, kcal, eiweiss, kohlenhydrate, fett, portion: po, packung, einheit } = l;
-  return { id: alt?.id || neueId(), datum: alt?.datum || S.datum, mahlzeit: alt?.mahlzeit || S.mahlzeit, name: marke ? `${name} (${marke})` : name, menge: text, g, ...(n !== 1 ? { stueck: n } : {}), ...portion(l, g), lm: { code, name, marke, kcal, eiweiss, kohlenhydrate, fett, portion: po, packung, einheit }, erstellt: alt?.erstellt || Date.now() };
+  const { code, name, marke, kcal, eiweiss, kohlenhydrate, fett, portion: po, packung, einheit } = l, alk = typeof l.alkohol === "number" ? { alkohol: l.alkohol } : {};
+  return { id: alt?.id || neueId(), datum: alt?.datum || S.datum, mahlzeit: alt?.mahlzeit || S.mahlzeit, name: marke ? `${name} (${marke})` : name, menge: text, g, ...(n !== 1 ? { stueck: n } : {}), ...portion(l, g), lm: { code, name, marke, kcal, eiweiss, kohlenhydrate, fett, ...alk, portion: po, packung, einheit }, erstellt: alt?.erstellt || Date.now() };
 }
 
 /* ---------- Import ---------- */
@@ -943,7 +958,7 @@ const TUN = {
     f.value = feldwert(d > 0 ? (v < 1 ? 1 : Math.min(99, Math.floor(v) + 1)) : v <= 1 ? 0.5 : Math.ceil(v) - 1); f.dispatchEvent(new Event("input"));
   },
   menge: (b) => { $("#menge").value = feldwert(b.dataset.m); rechnen(); },
-  merken: async () => { const code = S.wahl.code, name = $("[name=name]", blatt).value.trim(); zu(); await sichern([["eintraege", "put", { id: neueId(), datum: S.datum, mahlzeit: S.mahlzeit, name: name || `Barcode ${code}`, menge: "", kcal: 0, eiweiss: 0, kohlenhydrate: 0, fett: 0, offen: true, code, erstellt: Date.now() }]]); melde("Gemerkt. Die Werte kommen, sobald du online bist."); },
+  merken: async () => { const code = S.wahl.code, name = $("[name=name]", blatt).value.trim(); zu(); await sichern([["eintraege", "put", { id: neueId(), datum: S.datum, mahlzeit: S.mahlzeit, name: name || `Barcode ${code}`, menge: "", kcal: 0, eiweiss: 0, kohlenhydrate: 0, fett: 0, offen: true, code, erstellt: Date.now() }]]); melde("Gemerkt. Die Werte kommen, sobald du online bist."); nachladen(); },
   wasser: (b) => { const t = tagDaten(S.datum); return sichern([["tage", "put", { ...t, wasser: Math.max(0, (t.wasser || 0) + +b.dataset.ml) }]]); },
   mass: (b) => { S.mass = b.dataset.mass; const y = scrollY; zeigen(); scrollTo(0, y); },
   gewicht: () => {
@@ -1188,7 +1203,7 @@ const FORM = {
     const kcal = eingabe(d.kcal), w = (k) => { const x = eingabe(d[k]); return Number.isFinite(x) && x >= 0 ? x : 0; };
     if (!d.name.trim() || !(kcal >= 0 && kcal <= 10000)) return zeigFehler(f, "Gib einen Namen und Kalorien zwischen 0 und 10.000 ein.");
     const a = S.wahl.eintrag; zu();
-    await sichern([["eintraege", "put", { id: a?.id || neueId(), datum: a?.datum || S.datum, mahlzeit: S.mahlzeit, name: d.name.trim(), menge: d.menge.trim(), kcal: Math.round(kcal), eiweiss: w("eiweiss"), kohlenhydrate: w("kohlenhydrate"), fett: w("fett"), erstellt: a?.erstellt || Date.now(), quelle: a?.quelle }]]);
+    await sichern([["eintraege", "put", { id: a?.id || neueId(), datum: a?.datum || S.datum, mahlzeit: S.mahlzeit, name: d.name.trim(), menge: d.menge.trim(), kcal: Math.round(kcal), eiweiss: w("eiweiss"), kohlenhydrate: w("kohlenhydrate"), fett: w("fett"), ...(d.alkohol.trim() ? { alkohol: Math.min(500, w("alkohol")) } : {}), erstellt: a?.erstellt || Date.now(), quelle: a?.quelle }]]);
     const rest = !a && S.restVon && D.vorrat.find((x) => x.id === S.restVon); S.restVon = null; if (rest) return restAb(rest, 1);
     melde(a ? "Gespeichert" : `${d.name.trim()} eingetragen`);
   },

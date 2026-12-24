@@ -58,7 +58,7 @@ test("Zusammenfassung über und unter Ziel", () => {
   const z = zieleAm([], H);
   assert.match(zusammenfassung([{ kcal: 1500 }], null, z).text, /500 kcal übrig/);
   assert.match(zusammenfassung([{ kcal: 2300 }], null, z).text, /300 kcal über/);
-  assert.match(zusammenfassung([], null, z).titel, /nichts eingetragen/);
+  assert.match(zusammenfassung([{ kcal: 1900, eiweiss: 200 }], { wasser: 9000 }, z).titel, /🟢 Guter Tag, 1.900 von/); assert.match(zusammenfassung([], null, z).titel, /nichts eingetragen/);
 });
 test("Push-Uhrzeit stimmt im Winter, im Sommer und bei der Zeitumstellung", () => {
   const f = (iso, t = "20:30") => new Date(naechsterTermin(Date.parse(iso), t, "Europe/Berlin")).toISOString();
@@ -270,4 +270,21 @@ test("Lesen: Sehr viele Einträge werden gekürzt, die neuesten bleiben", () => 
 });
 test("Lesen: Nur der Abrufcode öffnet die Antwort", async () => {
   const e = await einmalPaar(), f = await einmalPaar(), s = await versiegeln("Grüße", e.pub); assert.equal(await oeffnen(s, await privatAus(e.d, e.pub)), "Grüße"); await assert.rejects(async () => oeffnen(s, await privatAus(f.d, f.pub)));
+});
+
+test("Alkohol schätzen: Getränke ja, Speisen und Alkoholfreies nein", async () => {
+  const { alkoholGramm: A, alkoholTage, alkoholWoche } = await import("../public/js/alkohol.js"), g = (name, kcal, x = {}) => Math.round(A({ name, kcal, ...x }));
+  assert.equal(g("Bier, Pils", 210, { kohlenhydrate: 15, eiweiss: 2.5 }), 20); assert.equal(g("1 Weißbier", 230), 21); assert.equal(g("Rotwein", 166), 19); assert.equal(g("Wodka", 92), 13); assert.equal(g("Radler", 215), 10); assert.ok(g("Glühwein", 200, { kohlenhydrate: 22 }) >= 14);
+  for (const [n, k] of [["Bier, alkoholfrei", 125], ["Weizenbier 0,0 %", 120], ["Malzbier", 200], ["Bierschinken", 120], ["Schweinefleisch", 300], ["Schwein", 300], ["Weintrauben", 140], ["Rinderbraten in Rotwein", 600], ["Bierbrot mit Käse", 300], ["Helles Brot", 200], ["Ginger Beer", 150], ["Himbeeren", 60], ["Weinessig", 20], ["Originale Pommes", 400]]) assert.equal(g(n, k), 0, n);
+  assert.ok(g("Schnitzel mit Pommes und Bier", 1200, { eiweiss: 45, kohlenhydrate: 100, fett: 50 }) <= 20); assert.equal(g("Bier", 210, { alkohol: 0 }), 0); assert.equal(g("Augustiner", 215, { alkohol: 20.5 }), 21); assert.equal(A({ name: "Bier", kcal: 0, offen: true }), 0);
+  const m = alkoholTage([{ datum: "2026-12-17", name: "Bier", kcal: 210 }, { datum: "2026-12-18", name: "Bier", kcal: 210 }, { datum: "2026-12-24", name: "Bier", kcal: 210 }]); assert.equal(Math.round(alkoholWoche(m, "2026-12-24")), 39);
+});
+test("Gesamtbewertung: der Tag vom 23. Dezember ist nicht im Rahmen", async () => {
+  const { gesamt, tagesAmpel } = await import("../public/js/ampel.js"), z = { kcal: 2600, eiweiss: 180, kohlenhydrate: 290, fett: 80, wasser_ml: 3000 }, G = (s, w, f = true, wo) => gesamt(tagesAmpel(s, w, z, f, wo), s, z, f);
+  const s = { kcal: 2642, eiweiss: 100, kohlenhydrate: 282, fett: 88, alkohol: 39 }, a = G(s, 1100); assert.deepEqual([a.stufe, a.wort, a.punkte, a.max], ["rot", "Unausgewogener Tag", 4.5, 11]); assert.equal(a.text, "Kalorien im Rahmen, zu wenig Eiweiß und Wasser, zu viel Fett, etwa 39 g Alkohol");
+  const gut = { kcal: 2500, eiweiss: 170, kohlenhydrate: 280, fett: 78, alkohol: 0 }; assert.equal(G(gut, 2900).stufe, "gruen"); assert.equal(G({ ...gut, alkohol: 20 }, 2900).stufe, "gelb"); assert.equal(G({ ...gut, alkohol: 39 }, 2900).stufe, "gelb"); assert.equal(G({ ...gut, alkohol: 20 }, 2900, true, 90).stufe, "gelb");
+  const frueh = G({ kcal: 600, eiweiss: 40, kohlenhydrate: 70, fett: 15, alkohol: 0 }, 500, false); assert.deepEqual([frueh.wort, frueh.offen, frueh.text], ["Bisher gut", ["eiweiss", "wasser"], "Kalorien im Rahmen, Eiweiß und Wasser noch offen"]);
+  assert.equal(ausOFF({ code: "1", product_name: "Augustiner Helles", nutriments: { "energy-kcal_100g": 43, alcohol_100g: 5.2 } }).alkohol, 4.1); assert.equal(ausOFF({ code: "1", product_name: "Milch", nutriments: { "energy-kcal_100g": 64 } }).alkohol, undefined);
+  const p = importPruefen('{"eintraege":[{"name":"Bier","kcal":210,"kohlenhydrate":15,"alkohol":20},{"name":"Wein","kcal":160,"kohlenhydrate":16}]}', new Set(), H); assert.equal(p.plan.eintraege[0].alkohol, 20); assert.deepEqual(p.hinweise, []);
+  assert.equal(sicherungPruefen({ app: "kalorien-sicherung", kv: [], eintraege: [{ ...p.plan.eintraege[0] }] }).eintraege[0].alkohol, 20);
 });

@@ -20,12 +20,31 @@ export function ampelErreichen(ist, ziel, fertig) {
   const q = ist / ziel;
   return q >= 0.9 ? a("gruen", "erreicht") : fertig && q < 0.6 ? a("rot", "deutlich zu wenig") : a("gelb", "noch nicht erreicht");
 }
-export function tagesAmpel(s, wasser, z, fertig) {
+// Alkohol: Ein Tag mit Alkohol ist nie grün. 27 g und 81 g sind die Wochengrenzen der DGE (2024) für risikoarm und riskant.
+export const ALK_ARM = 27, ALK_RISKANT = 81;
+export function ampelAlkohol(g, woche = g) {
+  return g < 1 ? a("gruen", "kein Alkohol") : g > ALK_ARM ? a("rot", "viel Alkohol") : woche > ALK_RISKANT ? a("rot", "viel Alkohol in 7 Tagen") : a("gelb", "etwas Alkohol");
+}
+export function tagesAmpel(s, wasser, z, fertig, woche) {
   return {
     kcal: ampelKcal(s.kcal, z.kcal, fertig), eiweiss: ampelErreichen(s.eiweiss, z.eiweiss, fertig),
     kohlenhydrate: ampelRichtwert(s.kohlenhydrate, z.kohlenhydrate), fett: ampelRichtwert(s.fett, z.fett),
-    wasser: ampelErreichen(wasser, z.wasser_ml, fertig),
+    wasser: ampelErreichen(wasser, z.wasser_ml, fertig), alkohol: ampelAlkohol(s.alkohol || 0, woche),
   };
+}
+/* ---------- Gesamtbewertung ---------- */
+// Grün zählt voll, Gelb halb, Rot gar nicht. Bei Rot in einem Bereich oder mit Alkohol ist der Tag höchstens „gemischt“.
+export const GEWICHTE = { kcal: 3, eiweiss: 2, wasser: 2, alkohol: 2, kohlenhydrate: 1, fett: 1 };
+const NAME = { eiweiss: "Eiweiß", wasser: "Wasser", kohlenhydrate: "Kohlenhydrate", fett: "Fett" };
+const und = (l) => (l.length > 1 ? `${l.slice(0, -1).join(", ")} und ${l.at(-1)}` : l[0]);
+export function gesamt(am, s, z, fertig) {
+  // Tagsüber zählt noch nicht, was bis zum Abend erreicht werden kann
+  const offen = fertig ? [] : ["eiweiss", "wasser"].filter((k) => am[k].stufe !== "gruen"), k = Object.keys(GEWICHTE).filter((x) => !offen.includes(x));
+  const max = k.reduce((x, y) => x + GEWICHTE[y], 0), punkte = k.reduce((x, y) => x + GEWICHTE[y] * { gruen: 1, gelb: 0.5, rot: 0 }[am[y].stufe], 0), q = punkte / max;
+  const stufe = q >= 0.8 && !k.some((x) => am[x].stufe === "rot") && am.alkohol.stufe === "gruen" ? "gruen" : q >= 0.5 ? "gelb" : "rot";
+  const wenig = ["eiweiss", "wasser"].filter((x) => k.includes(x) && am[x].stufe !== "gruen").map((x) => NAME[x]), viel = ["kohlenhydrate", "fett"].filter((x) => am[x].stufe !== "gruen").map((x) => NAME[x]);
+  const teile = [am.kcal.stufe === "gruen" ? "Kalorien im Rahmen" : `Kalorien ${am.kcal.wort}`, wenig.length && `zu wenig ${und(wenig)}`, viel.length && `zu ${viel.length === 1 && viel[0] === "Kohlenhydrate" ? "viele" : "viel"} ${und(viel)}`, am.alkohol.stufe !== "gruen" && `etwa ${Math.round(s.alkohol)} g Alkohol`, offen.length && `${und(offen.map((x) => NAME[x]))} noch offen`].filter(Boolean);
+  return { stufe, wort: fertig ? { gruen: "Guter Tag", gelb: "Gemischter Tag", rot: "Unausgewogener Tag" }[stufe] : { gruen: "Bisher gut", gelb: "Bisher gemischt", rot: "Bisher unausgewogen" }[stufe], text: teile.join(", "), punkte, max, offen };
 }
 // Energiedichte pro 100 g. Für Getränke sagt sie nichts aus, darum dort keine Ampel.
 export function ampelLebensmittel(l) {

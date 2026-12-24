@@ -1,9 +1,9 @@
 // Bei jeder Änderung an der App VERSION erhöhen, dann laden die Handys die neue Fassung.
-const VERSION = "2.5.0";
+const VERSION = "2.6.0";
 const CACHE = "app-" + VERSION;
 const DATEIEN = [
   "/", "/app.css", "/manifest.webmanifest",
-  "/js/app.js", "/js/util.js", "/js/logik.js", "/js/basis.js", "/js/db.js", "/js/scan.js", "/js/push.js", "/js/diagramm.js", "/js/rezept.js", "/js/ampel.js", "/js/liste.js", "/js/ics.js", "/js/teilen.js", "/js/server.js", "/js/koerper.js", "/js/vorrat.js", "/js/bewegung.js", "/js/tresor.js", "/js/siegel.js", "/js/lesen.js", "/js/haushalt.js", "/js/kochen.js",
+  "/js/app.js", "/js/util.js", "/js/logik.js", "/js/basis.js", "/js/db.js", "/js/scan.js", "/js/push.js", "/js/diagramm.js", "/js/rezept.js", "/js/ampel.js", "/js/liste.js", "/js/ics.js", "/js/teilen.js", "/js/server.js", "/js/koerper.js", "/js/vorrat.js", "/js/bewegung.js", "/js/tresor.js", "/js/siegel.js", "/js/lesen.js", "/js/haushalt.js", "/js/alkohol.js", "/js/kochen.js",
   "/vendor/zxing-reader.js", "/vendor/zxing_reader.wasm",
   "/icons/icon-180.png", "/icons/icon-192.png", "/icons/icon-512.png",
 ];

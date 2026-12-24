@@ -55,7 +55,9 @@ main > .chips { margin-bottom: 1rem; }
 .ring svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); fill: none; }
 .ring .bahn { stroke: var(--akzent-hell); } .ring .wert { transition: stroke-dashoffset 0.9s var(--feder); }
 .ring p b { display: block; font: 700 2.375rem/1.05 var(--rund); letter-spacing: -0.02em; } .ring p { font-size: 0.875rem; line-height: 1.25; color: var(--leise); max-width: 6.5rem; } .ring p b { color: var(--tinte); }
-.ampelknopf { display: flex; align-items: center; gap: 0.4375rem; min-height: 2.75rem; margin: 0.25rem auto 0.375rem; padding: 0 0.875rem; font-size: 0.9375rem; font-weight: 550; }
+.ampelknopf { display: block; width: 100%; min-height: 2.75rem; margin: 0.375rem 0 1rem; padding: 0.375rem 0.5rem; text-align: center; }
+.ampelknopf .urteil { display: inline-flex; align-items: center; gap: 0.4375rem; font-size: 1.0625rem; font-weight: 600; } .ampelknopf .urteil svg:last-child { width: 0.875rem; color: var(--leise); }
+.ampelknopf small { display: block; margin-top: 0.1875rem; font-size: 0.875rem; line-height: 1.35; color: var(--leise); text-wrap: balance; }
 .ampelknopf .ampel { margin: 0; }
 .naehr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.875rem; padding-top: 0.25rem; }
 .naehr div { font-size: 0.8125rem; } .naehr dt { color: var(--leise); white-space: nowrap; } .naehr dd { margin: 0; white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 550; } .naehr .ampel { width: 0.6875rem; height: 0.6875rem; margin-left: 0.3125rem; }
@@ -274,6 +276,10 @@ section > ol.schritte { margin-top: 0.25rem; }
 /* Reste */
 .nkzeile { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.375rem 0; } .nkzeile .stepper { width: 9.5rem; flex: none; background: var(--blass); }
 #blatt .karte { background: var(--feld); border-radius: 1.125rem; padding: 0.875rem 1rem; } #blatt .karte h3 { font-size: 1.0625rem; margin-bottom: 0.25rem; } #blatt .karte summary { font-weight: 550; cursor: pointer; }
+
+/* Tagesbewertung */
+.tagegitter { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.75rem 0.25rem; margin: 0.875rem 0; } .tagegitter button { display: grid; justify-items: center; gap: 0.3125rem; font-size: 0.75rem; line-height: 1.25; color: var(--leise); text-align: center; } .tagegitter .ampel { margin: 0; width: 1.125rem; height: 1.125rem; }
+.bewertung .wert { display: inline-flex; align-items: center; gap: 0.25rem; white-space: nowrap; }
 
 /* Haushaltsbuch */
 .monat { display: flex; align-items: center; justify-content: space-between; } .monat h2 { text-align: center; }

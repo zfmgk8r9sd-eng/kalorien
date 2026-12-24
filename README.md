@@ -1,6 +1,6 @@
 # Kalorien
 
-Privates Ernährungstagebuch als Web-App fürs iPhone: Barcode-Scan, offline nutzbar, Datenaustausch mit einem Claude-Projekt per JSON, Zusammenfassung am Abend als Mitteilung, Gewicht, Körperfett und Umfänge. Dazu Rezepte mit Kochmodus, Essensplan mit Kalender-Abo, gemeinsame Einkaufsliste mit Vorratsschrank samt Haltbarkeit, ein Haushaltsbuch mit Preisverlauf aus Kassenzetteln und ein Ampelsystem.
+Privates Ernährungstagebuch als Web-App fürs iPhone: Barcode-Scan, offline nutzbar, Datenaustausch mit einem Claude-Projekt per JSON, Zusammenfassung am Abend als Mitteilung, Gewicht, Körperfett und Umfänge. Dazu Rezepte mit Kochmodus, Essensplan mit Kalender-Abo, gemeinsame Einkaufsliste mit Vorratsschrank samt Haltbarkeit, ein Haushaltsbuch mit Preisverlauf aus Kassenzetteln und eine Tagesbewertung aus Kalorien, Nährwerten, Wasser und Alkohol.
 
 ## Einrichten (nur mit dem iPhone möglich)
 
