@@ -1,4 +1,5 @@
 import { alkoholGramm, alkoholTage, alkoholWoche } from "./alkohol.js";
+import { zuckerGramm, zuckerMax } from "./zucker.js";
 import { ALK_ARM, ALK_RISKANT, ampelLebensmittel, gesamt, GEWICHTE, tagesAmpel, zeichen } from "./ampel.js";
 import { BASIS } from "./basis.js";
 import * as DB from "./db.js";
@@ -21,7 +22,7 @@ import { mengeText, portionenText, rezeptEintrag, rezeptFuerClaude, schrittTeile
 import { ausBild, kameraStarten, normal, pruefziffer } from "./scan.js";
 import { datumText, esc, MAHLZEITEN, mahlzeitName, n0, n1, neueId, plusTage, tag, tagName, eingabe, feldwert } from "./util.js";
 
-const VERSION = "2.6.0";
+const VERSION = "2.7.0";
 const $ = (s, w = document) => w.querySelector(s);
 const ansicht = $("#ansicht"), tabs = $("#tabs"), blatt = $("#blatt"), kamera = $("#kamera");
 
@@ -87,6 +88,8 @@ function koerperText(t) {
   const u = MASSE.slice(2).filter(([k]) => massWert(t, k)).length;
   return [t.gewicht && `${n1(t.gewicht)} kg`, t.koerper?.kfa && `${n1(t.koerper.kfa)} % Körperfett`, u && `${u} ${u === 1 ? "Umfang" : "Umfänge"}`].filter(Boolean).join(", ");
 }
+// „ab“, wenn bei einzelnen Einträgen keine Angabe da ist
+const zuckerIst = (s) => `${s.zuckerFehlt > 0 ? "ab " : ""}${n0(s.zucker)}`;
 function heuteHtml() {
   const d = S.datum, es = amTag(d), s = summe(es), z = zieleAm(D.ziele, d), t = tagDaten(d), g = letztesGewicht(d), rest = Math.round(z.kcal - s.kcal), am = ampelAm(d), an = es.length > 0, ges = gesamtAm(d);
   const notiz = d === tag() && D.notiz && D.notiz.datum >= plusTage(d, -3) ? `<p class="notiz">${esc(D.notiz.text)}<br><span class="leise klein">Claude, ${tagName(D.notiz.datum).toLowerCase() === "heute" ? "heute" : datumText(D.notiz.datum, { day: "numeric", month: "long" })}</span></p>` : "";
@@ -95,7 +98,7 @@ function heuteHtml() {
   <section class="etikett" aria-label="Tagesbilanz">
     <div class="ziffern"><span><b data-zahl="gegessen">${n0(s.kcal)}</b> gegessen</span><div class="ring">${ring(s.kcal / z.kcal, S.ring ?? 0, `${n0(s.kcal)} von ${n0(z.kcal)} Kilokalorien gegessen`)}<p><b data-zahl="rest">${n0(Math.abs(rest))}</b> ${rest >= 0 ? "kcal übrig" : "kcal darüber"}</p></div><span><b data-zahl="ziel">${n0(z.kcal)}</b> Ziel</span></div>
     ${an ? `<button class="ampelknopf" data-tun="ampel" aria-label="Tagesbewertung: ${ges.wort}. ${ges.text}. Erklärung anzeigen"><span class="urteil">${zeichen(ges, true)}${ges.wort}${icon("rechts")}</span><small>${ges.text}</small></button>` : '<p style="height:1rem"></p>'}
-    <dl class="naehr">${MAKROS.map(([k, n]) => `<div><dt>${n}</dt><dd>${spur(s[k], z[k], am[k].stufe)}${n0(s[k])} / ${n0(z[k])} g${an ? zeichen(am[k]) : ""}</dd></div>`).join("")}</dl>
+    <dl class="naehr">${MAKROS.map(([k, n]) => `<div><dt>${n}</dt><dd>${spur(s[k], z[k], am[k].stufe)}${n0(s[k])} / ${n0(z[k])} g${an ? zeichen(am[k]) : ""}</dd></div>`).join("")}<div><dt>Zucker</dt><dd>${spur(s.zucker, zuckerMax(z), am.zucker?.stufe || "")}${zuckerIst(s)} / ${n0(zuckerMax(z))} g${an ? zeichen(am.zucker) : ""}</dd></div></dl>
   </section>${notiz}
   <section aria-label="Wasser und Körper">
     <div class="zeile">${bild("wasser", "#0A84FF")}<div><h2>Wasser${t.wasser ? zeichen(am.wasser) : ""}</h2><span class="leise klein zahl">${n1(t.wasser / 1000)} von ${n1(z.wasser_ml / 1000)} l</span></div>
@@ -528,7 +531,7 @@ function rezeptHtml() {
     <table class="tabelle zutaten"><tbody>${r.zutaten.map((z) => `<tr><th scope="row">${esc(z.name)}${vorratHinweis(z, f)}</th><td>${esc(mengeText(z.menge == null ? null : z.menge * f, z.einheit))}</td></tr>`).join("")}</tbody></table></section>
   <section><h2>Zubereitung</h2><ol class="schritte">${r.schritte.map((s) => `<li>${s.titel ? `<b>${esc(s.titel)}.</b> ` : ""}${schrittTeile(r, s, f).map((t) => esc(t.zutat || t.text)).join("")}${s.timer ? ` <span class="leise">(${dauerText(s.timer)})</span>` : ""}</li>`).join("")}</ol></section>
   ${r.tipps ? `<section><h2>Tipps</h2><p style="white-space:pre-line">${esc(r.tipps)}</p></section>` : ""}
-  ${r.naehr ? `<section><h2>Pro Portion</h2><table class="tabelle"><tbody><tr><th scope="row">Kalorien</th><td>${n0(r.naehr.kcal)} kcal</td></tr>${MAKROS.map(([k, n]) => `<tr><th scope="row">${n}</th><td>${n1(r.naehr[k])} g</td></tr>`).join("")}</tbody></table></section>` : ""}
+  ${r.naehr ? `<section><h2>Pro Portion</h2><table class="tabelle"><tbody><tr><th scope="row">Kalorien</th><td>${n0(r.naehr.kcal)} kcal</td></tr>${MAKROS.map(([k, n]) => `<tr><th scope="row">${n}</th><td>${n1(r.naehr[k])} g</td></tr>`).join("")}${typeof r.naehr.zucker === "number" ? `<tr><th scope="row">Freier Zucker</th><td>${n1(r.naehr.zucker)} g</td></tr>` : ""}</tbody></table></section>` : ""}
   <div class="stapel" style="margin-top:1.5rem"><button class="knopf zweit" data-tun="rezeptKopieren">Für Claude kopieren und anpassen</button><button class="knopf text" data-tun="rezeptLoeschen">Rezept löschen</button></div>`;
 }
 
@@ -649,7 +652,7 @@ async function holen(urls) {
   }
   throw letzter;
 }
-const FELDER = "code,product_name,product_name_de,brands,quantity,product_quantity,serving_quantity,serving_size,nutriments";
+const FELDER = "code,product_name,product_name_de,brands,quantity,product_quantity,serving_quantity,serving_size,nutriments,ingredients_text,ingredients_text_de,categories_tags";
 async function onlineSuche() {
   const q = $("#suche").value.trim(), o = $("#online");
   if (q.length < 2) return;
@@ -742,13 +745,14 @@ function ampelBlatt() {
   const d = S.datum, am = ampelAm(d), s = summe(amTag(d)), z = zieleAm(D.ziele, d), g = gesamtAm(d), wo = alkoholWoche(D.alk, d), wa = tagDaten(d).wasser || 0;
   const werte = { kcal: `${n0(s.kcal)} von ${n0(z.kcal)} kcal`, wasser: `${n1(wa / 1000)} von ${n1(z.wasser_ml / 1000)} l`, alkohol: s.alkohol >= 1 ? `etwa ${n0(s.alkohol)} g${wo - s.alkohol >= 1 ? `, ${n0(wo)} g in 7 Tagen` : ""}` : "" };
   for (const [k] of MAKROS) werte[k] = `${n0(s[k])} von ${n0(z[k])} g`;
+  werte.zucker = `${zuckerIst(s)} von höchstens ${n0(zuckerMax(z))} g`;
   oeffne(g.wort, `<p class="leise">${n1(g.punkte)} von ${n0(g.max)} Punkten${g.offen.length ? ". Eiweiß und Wasser zählen erst ab 20 Uhr, wenn sie noch nicht erreicht sind" : ""}.</p>
-    <ul class="liste bewertung">${[["kcal", "Kalorien"], ["eiweiss", "Eiweiß"], ["wasser", "Wasser"], ["alkohol", "Alkohol"], ["kohlenhydrate", "Kohlenhydrate"], ["fett", "Fett"]].map(([k, n]) => `<li class="zeile"><span>${n}<small>${[werte[k], am[k].wort].filter(Boolean).join(", ")}</small></span><span class="wert">${g.offen.includes(k) ? "offen" : `${n1(GEWICHTE[k] * { gruen: 1, gelb: 0.5, rot: 0 }[am[k].stufe])} / ${GEWICHTE[k]}`}${zeichen(am[k], true)}</span></li>`).join("")}</ul>
-    <details class="karte"><summary>So wird gerechnet ${icon("rechts")}</summary><ul class="liste-punkte klein"><li>Grün gibt alle Punkte, Gelb die Hälfte, Rot keine. Ab 80 % ist es ein guter Tag, aber nur ohne Rot und ohne Alkohol. Ab 50 % ein gemischter, darunter ein unausgewogener.</li><li><b>Kalorien:</b> Grün bis 2 % über dem Ziel, Gelb bis 10 %, danach Rot. Unter 70 % wird es am Tagesende Gelb, denn zu wenig ist auch kein Ziel.</li><li><b>Eiweiß und Wasser:</b> Grün ab 90 % des Ziels, Rot unter 60 %.</li><li><b>Kohlenhydrate und Fett:</b> Gelb ab 5 % und Rot ab 20 % über dem Richtwert.</li><li><b>Alkohol:</b> Grün nur ohne. Rot über ${ALK_ARM} g am Tag oder über ${ALK_RISKANT} g in 7 Tagen. Das sind die Wochengrenzen der Deutschen Gesellschaft für Ernährung für risikoarm und riskant. 0,5 l Bier haben etwa 20 g.</li><li>Steht beim Eintrag kein Alkohol, schätzt die App ihn aus Getränk und Kalorien. Du kannst ihn im Eintrag ändern.</li><li><b>Lebensmittel:</b> Dort zeigt die Ampel nur, wie viele Kalorien in 100 g stecken.</li></ul></details>`);
+    <ul class="liste bewertung">${[["kcal", "Kalorien"], ["eiweiss", "Eiweiß"], ["wasser", "Wasser"], ["alkohol", "Alkohol"], ["kohlenhydrate", "Kohlenhydrate"], ["fett", "Fett"], ["zucker", "Zucker"]].map(([k, n]) => `<li class="zeile"><span>${n}<small>${[werte[k], am[k] ? am[k].wort : "bei zu vielen Einträgen fehlt die Angabe"].filter(Boolean).join(", ")}</small></span><span class="wert">${!am[k] ? "zählt nicht" : g.offen.includes(k) ? "offen" : `${n1(GEWICHTE[k] * { gruen: 1, gelb: 0.5, rot: 0 }[am[k].stufe])} / ${GEWICHTE[k]}`}${zeichen(am[k], true)}</span></li>`).join("")}</ul>
+    <details class="karte"><summary>So wird gerechnet ${icon("rechts")}</summary><ul class="liste-punkte klein"><li>Grün gibt alle Punkte, Gelb die Hälfte, Rot keine. Ab 80 % ist es ein guter Tag, aber nur ohne Rot und ohne Alkohol. Ab 50 % ein gemischter, darunter ein unausgewogener.</li><li><b>Kalorien:</b> Grün bis 2 % über dem Ziel, Gelb bis 10 %, danach Rot. Unter 70 % wird es am Tagesende Gelb, denn zu wenig ist auch kein Ziel.</li><li><b>Eiweiß und Wasser:</b> Grün ab 90 % des Ziels, Rot unter 60 %.</li><li><b>Kohlenhydrate und Fett:</b> Gelb ab 5 % und Rot ab 20 % über dem Richtwert.</li><li><b>Zucker:</b> Zugesetzter Zucker und Zucker aus Honig, Sirup und Saft. Obst und Milch zählen nicht. Grün bis 10 % deines Kalorienziels, das ist die Obergrenze von WHO und DGE. Rot ab dem Anderthalbfachen. Bei Gescanntem leitet die App ihn aus Zuckerangabe und Zutatenliste ab.</li><li><b>Alkohol:</b> Grün nur ohne. Rot über ${ALK_ARM} g am Tag oder über ${ALK_RISKANT} g in 7 Tagen. Das sind die Wochengrenzen der Deutschen Gesellschaft für Ernährung für risikoarm und riskant. 0,5 l Bier haben etwa 20 g.</li><li>Steht beim Eintrag kein Alkohol, schätzt die App ihn aus Getränk und Kalorien. Du kannst ihn im Eintrag ändern.</li><li><b>Lebensmittel:</b> Dort zeigt die Ampel nur, wie viele Kalorien in 100 g stecken.</li></ul></details>`);
 }
 function rechnen() {
   const l = S.wahl.l, m = eingabe($("#menge").value) || 0, n = eingabe($("#stueck").value) || 0, p = portion(l, Math.max(0, m * n));
-  $("#rechnung").innerHTML = `<b class="zahl">${n0(p.kcal)} kcal</b><span class="leise zahl klein">${n1(m * n)} ${l.einheit} gesamt</span><span class="leise zahl klein" style="flex-basis:100%">Eiweiß ${n1(p.eiweiss)} g, KH ${n1(p.kohlenhydrate)} g, Fett ${n1(p.fett)} g${alkoholGramm({ ...l, ...p }) ? `, Alkohol etwa ${n0(alkoholGramm({ ...l, ...p }))} g` : ""}</span>`;
+  $("#rechnung").innerHTML = `<b class="zahl">${n0(p.kcal)} kcal</b><span class="leise zahl klein">${n1(m * n)} ${l.einheit} gesamt</span><span class="leise zahl klein" style="flex-basis:100%">Eiweiß ${n1(p.eiweiss)} g, KH ${n1(p.kohlenhydrate)} g, Fett ${n1(p.fett)} g${alkoholGramm({ ...l, ...p }) ? `, Alkohol etwa ${n0(alkoholGramm({ ...l, ...p }))} g` : ""}${typeof p.zucker === "number" ? `, freier Zucker ${n1(p.zucker)} g` : ""}</span>`;
   for (const b of blatt.querySelectorAll("[data-tun=menge]")) b.setAttribute("aria-pressed", +b.dataset.m === m);
 }
 const nf = (k, l, v, pflicht) => `<label class="feld">${l}<input name="${k}" type="text" inputmode="decimal" autocomplete="off" value="${feldwert(v)}" ${pflicht ? "required" : ""}></label>`;
@@ -760,14 +764,15 @@ function selbstBlatt(eintrag) {
     <label class="feld">Was hast du gegessen?<input name="name" required maxlength="120" autocomplete="off" value="${esc(name)}"></label>
     <div class="gitter">${nf("kcal", "Kalorien (kcal)", e.kcal, true)}<label class="feld">Menge (freiwillig)<input name="menge" maxlength="60" autocomplete="off" value="${esc(e.menge ?? "")}"></label></div>
     <div class="gitter drei">${nf("eiweiss", "Eiweiß (g)", e.eiweiss)}${nf("kohlenhydrate", "KH (g)", e.kohlenhydrate)}${nf("fett", "Fett (g)", e.fett)}</div>
-    <label class="feld">Alkohol (g, freiwillig)<input name="alkohol" type="text" inputmode="decimal" autocomplete="off" value="${typeof e.alkohol === "number" ? feldwert(e.alkohol) || "0" : ""}" placeholder="${alkoholGramm(e) ? `geschätzt ${n0(alkoholGramm(e))}` : "nur bei Getränken mit Alkohol"}"></label>
+    <div class="gitter"><label class="feld">Freier Zucker (g)<input name="zucker" type="text" inputmode="decimal" autocomplete="off" value="${typeof e.zucker === "number" ? feldwert(e.zucker) || "0" : ""}" placeholder="freiwillig"></label><label class="feld">Alkohol (g)<input name="alkohol" type="text" inputmode="decimal" autocomplete="off" value="${typeof e.alkohol === "number" ? feldwert(e.alkohol) || "0" : ""}" placeholder="${alkoholGramm(e) ? `geschätzt ${n0(alkoholGramm(e))}` : "freiwillig"}"></label></div>
+    <p class="leise klein" style="margin-top:-.5rem">Freier Zucker ist zugesetzt oder kommt aus Honig, Sirup und Saft. Bei Obst und Milch trägst du 0 ein.</p>
     ${mzWahl(S.mahlzeit)}<p class="fehler" role="alert" hidden></p><button class="knopf">${eintrag ? "Speichern" : "Eintragen"}</button>${eintragKnoepfe(eintrag)}</form>`);
 }
 function produktBlatt(code, grund, eintrag) {
   S.wahl = { code, eintrag };
   oeffne("Produkt anlegen", `<form data-form="produkt" class="stapel" style="gap:1rem"><p>${esc(grund)}</p><p class="leise klein">Barcode ${esc(code)}. Tippe die Werte pro 100 g von der Packung ab, dann kennt die App das Produkt ab jetzt auch offline.</p>
     <label class="feld">Name<input name="name" required maxlength="120" autocomplete="off"></label>
-    <div class="gitter">${nf("kcal", "kcal pro 100 g", "", true)}${nf("eiweiss", "Eiweiß (g)")}${nf("kohlenhydrate", "Kohlenhydrate (g)")}${nf("fett", "Fett (g)")}${nf("portion", "1 Portion (g)")}</div>
+    <div class="gitter">${nf("kcal", "kcal pro 100 g", "", true)}${nf("eiweiss", "Eiweiß (g)")}${nf("kohlenhydrate", "Kohlenhydrate (g)")}${nf("fett", "Fett (g)")}${nf("zucker", "Freier Zucker (g)")}${nf("portion", "1 Portion (g)")}</div>
     <p class="fehler" role="alert" hidden></p><button class="knopf">Weiter zur Menge</button>
     ${!navigator.onLine && !eintrag ? '<button type="button" class="knopf zweit" data-tun="merken">Merken und später laden</button>' : ""}${eintragKnoepfe(eintrag)}</form>`);
 }
@@ -814,6 +819,17 @@ async function gescannt(code) {
 }
 // Offline gemerkte Scans nachladen
 let laedtNach = false;
+// Früher gescannte Produkte haben noch keine Zuckerangabe. Pro Start werden höchstens zehn ergänzt, samt ihren Einträgen.
+async function zuckerErgaenzen() {
+  if (!navigator.onLine) return;
+  const ae = [];
+  for (const l of D.produkte.filter((p) => p.quelle === "off" && p.zucker === undefined).slice(0, 10)) {
+    let p; try { p = (await produktLaden(l.code)).p; } catch { break; }
+    const zucker = p?.zucker ?? null; ae.push(["produkte", "put", { ...l, zucker }]);
+    if (zucker !== null) for (const e of D.eintraege) if (e.lm?.code === l.code && e.g && typeof e.zucker !== "number") ae.push(["eintraege", "put", { ...e, zucker: Math.round(zucker * e.g) / 100, lm: { ...e.lm, zucker } }]);
+  }
+  if (ae.length) await sichern(ae);
+}
 async function nachladen() {
   if (laedtNach || !navigator.onLine) return;
   const offen = D.eintraege.filter((e) => e.offen);
@@ -834,7 +850,7 @@ async function nachladen() {
 function neuerEintrag(l, groesse, n, alt) {
   const g = Math.round(groesse * n * 10) / 10, gesamt = `${n1(g)} ${l.einheit}`;
   const text = n === 1 ? gesamt : groesse === l.portion ? `${portionenText(n)} (${gesamt})` : groesse === l.packung ? `${mengeText(n, "")} ${n > 1 ? "Packungen" : "Packung"} (${gesamt})` : `${n1(n)} × ${n1(groesse)} ${l.einheit}`;
-  const { code, name, marke, kcal, eiweiss, kohlenhydrate, fett, portion: po, packung, einheit } = l, alk = typeof l.alkohol === "number" ? { alkohol: l.alkohol } : {};
+  const { code, name, marke, kcal, eiweiss, kohlenhydrate, fett, portion: po, packung, einheit } = l, alk = typeof l.alkohol === "number" ? { alkohol: l.alkohol } : {}; if (typeof l.zucker === "number") alk.zucker = l.zucker;
   return { id: alt?.id || neueId(), datum: alt?.datum || S.datum, mahlzeit: alt?.mahlzeit || S.mahlzeit, name: marke ? `${name} (${marke})` : name, menge: text, g, ...(n !== 1 ? { stueck: n } : {}), ...portion(l, g), lm: { code, name, marke, kcal, eiweiss, kohlenhydrate, fett, ...alk, portion: po, packung, einheit }, erstellt: alt?.erstellt || Date.now() };
 }
 
@@ -1203,7 +1219,7 @@ const FORM = {
     const kcal = eingabe(d.kcal), w = (k) => { const x = eingabe(d[k]); return Number.isFinite(x) && x >= 0 ? x : 0; };
     if (!d.name.trim() || !(kcal >= 0 && kcal <= 10000)) return zeigFehler(f, "Gib einen Namen und Kalorien zwischen 0 und 10.000 ein.");
     const a = S.wahl.eintrag; zu();
-    await sichern([["eintraege", "put", { id: a?.id || neueId(), datum: a?.datum || S.datum, mahlzeit: S.mahlzeit, name: d.name.trim(), menge: d.menge.trim(), kcal: Math.round(kcal), eiweiss: w("eiweiss"), kohlenhydrate: w("kohlenhydrate"), fett: w("fett"), ...(d.alkohol.trim() ? { alkohol: Math.min(500, w("alkohol")) } : {}), erstellt: a?.erstellt || Date.now(), quelle: a?.quelle }]]);
+    await sichern([["eintraege", "put", { id: a?.id || neueId(), datum: a?.datum || S.datum, mahlzeit: S.mahlzeit, name: d.name.trim(), menge: d.menge.trim(), kcal: Math.round(kcal), eiweiss: w("eiweiss"), kohlenhydrate: w("kohlenhydrate"), fett: w("fett"), ...(d.alkohol.trim() ? { alkohol: Math.min(500, w("alkohol")) } : {}), ...(d.zucker.trim() ? { zucker: w("zucker") } : {}), erstellt: a?.erstellt || Date.now(), quelle: a?.quelle }]]);
     const rest = !a && S.restVon && D.vorrat.find((x) => x.id === S.restVon); S.restVon = null; if (rest) return restAb(rest, 1);
     melde(a ? "Gespeichert" : `${d.name.trim()} eingetragen`);
   },
@@ -1211,7 +1227,7 @@ const FORM = {
     const kcal = eingabe(d.kcal), w = (k) => { const x = eingabe(d[k]); return Number.isFinite(x) && x >= 0 && x <= 100 ? x : 0; };
     if (!d.name.trim() || !(kcal >= 0 && kcal <= 950)) return zeigFehler(f, "Prüfe Name und Kalorien. Pro 100 g sind höchstens 950 kcal möglich.");
     const { code, eintrag } = S.wahl, po = eingabe(d.portion);
-    const l = { code, name: d.name.trim(), marke: "", kcal: Math.round(kcal), eiweiss: w("eiweiss"), kohlenhydrate: w("kohlenhydrate"), fett: w("fett"), portion: po > 0 && po <= 3000 ? po : null, packung: null, einheit: "g", quelle: "eigen" };
+    const l = { code, name: d.name.trim(), marke: "", kcal: Math.round(kcal), eiweiss: w("eiweiss"), kohlenhydrate: w("kohlenhydrate"), fett: w("fett"), ...(d.zucker.trim() ? { zucker: w("zucker") } : {}), portion: po > 0 && po <= 3000 ? po : null, packung: null, einheit: "g", quelle: "eigen" };
     await DB.schreiben([["produkte", "put", l]]); D.produkte = [...D.produkte.filter((p) => p.code !== code), l]; portionBlatt(l, eintrag);
   },
   nummer: (f, d) => { const c = d.code.replace(/\D/g, ""); if (!pruefziffer(c)) return zeigFehler(f, "Diese Nummer stimmt nicht. Tippe alle 8 oder 13 Ziffern ab."); return gescannt(normal(c)); },
@@ -1272,7 +1288,7 @@ function installHinweis() {
 function aufwachen() {
   const h = tag();
   if (h !== S.heute) { if (S.datum === S.heute) S.datum = h; S.heute = h; if (!blatt.open && !kamera.open && !$("#kochen").open) zeigen(); }
-  nachladen(); listeSync(); autoSichern(); postHolen(); DB.kv("kalenderOffen").then((o) => o && planSync()); Push.auffrischen().catch(() => {});
+  nachladen().then(zuckerErgaenzen).catch(() => {}); listeSync(); autoSichern(); postHolen(); DB.kv("kalenderOffen").then((o) => o && planSync()); Push.auffrischen().catch(() => {});
 }
 async function start() {
   if ("switch" in HTMLInputElement.prototype) document.documentElement.classList.add("nativ"); // echter iPhone-Schalter

@@ -15,7 +15,7 @@ const PUSH_HOSTS = [/\.push\.apple\.com$/, /^fcm\.googleapis\.com$/, /\.push\.se
 const json = (daten, status = 200) =>
   new Response(JSON.stringify(daten), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
 
-const FELDER = "code,product_name,product_name_de,brands,quantity,product_quantity,serving_quantity,serving_size,nutriments";
+const FELDER = "code,product_name,product_name_de,brands,quantity,product_quantity,serving_quantity,serving_size,nutriments,ingredients_text,ingredients_text_de,categories_tags";
 const AGENT = "KalorienApp/1.0 (private Tagebuch-App)";
 
 function aboGueltig(abo, env) {

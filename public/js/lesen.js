@@ -1,7 +1,8 @@
 // Lesen auf Anfrage: Claude bittet um Daten, der Mensch gibt sie in der App einmalig frei.
 // Prüfung der Anfrage läuft auf dem Server, das Zusammenstellen der Daten nur auf dem iPhone.
 import { alkoholGramm } from "./alkohol.js";
-import { preisExport, planNaehr, summe, vorratExport, zieleAm } from "./logik.js";
+import { zuckerGramm, zuckerMax } from "./zucker.js";
+import { preisExport, planNaehr, summe, zuckerText, vorratExport, zieleAm } from "./logik.js";
 import { koerperSauber } from "./koerper.js";
 import { monat } from "./haushalt.js";
 import { alsDatum, datumText, plusTage, tag } from "./util.js";
@@ -34,7 +35,7 @@ function tagebuch(a, d) {
   const out = [];
   for (let t = a.von; t <= a.bis; t = plusTage(t, 1)) {
     const es = d.eintraege.filter((e) => e.datum === t), w = d.tage.find((x) => x.datum === t)?.wasser || 0; if (!es.length && !w) continue;
-    out.push({ datum: t, total: { ...rund(summe(es)), ...alk(summe(es).alkohol) }, wasser_ml: w, ...(a.umfang === "voll" ? { eintraege: es.map((e) => ({ id: e.id, mahlzeit: e.mahlzeit, name: e.name, menge: e.menge || undefined, ...(e.offen ? { offen: "Nährwerte noch unbekannt" } : { ...rund(e), ...alk(alkoholGramm(e)) }) })) } : {}) });
+    out.push({ datum: t, total: { ...rund(summe(es)), ...alk(summe(es).alkohol), ...zuckerText(summe(es)) }, wasser_ml: w, ...(a.umfang === "voll" ? { eintraege: es.map((e) => ({ id: e.id, mahlzeit: e.mahlzeit, name: e.name, menge: e.menge || undefined, ...(e.offen ? { offen: "Nährwerte noch unbekannt" } : { ...rund(e), ...alk(alkoholGramm(e)), ...(zuckerGramm(e) === null ? {} : { zucker: zuckerGramm(e) }) }) })) } : {}) });
   }
   return out;
 }
@@ -54,7 +55,7 @@ export function leseDaten(a, d, heute = tag()) {
     o.ausgaben = { total: m.total, einkaeufe: l.length, nach_kategorie: Object.fromEntries(m.kategorien), nach_laden: Object.fromEntries(m.laeden), monatsbudget: d.budget || undefined, letzte_preise: preisExport(d.belege, 80) };
   }
   if (da("tagebuch")) {
-    const z = zieleAm(d.ziele, heute); o.ziele = { ...rund(z), wasser_ml: z.wasser_ml, ...(da("koerper") && z.gewicht_kg ? { gewicht_kg: z.gewicht_kg } : {}) };
+    const z = zieleAm(d.ziele, heute); o.ziele = { ...rund(z), zucker_hoechstens: zuckerMax(z), wasser_ml: z.wasser_ml, ...(da("koerper") && z.gewicht_kg ? { gewicht_kg: z.gewicht_kg } : {}) };
     if (a.bis >= heute && a.von <= heute) { const s = summe(d.eintraege.filter((e) => e.datum === heute)); o.heute_uebrig = rund({ kcal: z.kcal - s.kcal, eiweiss: z.eiweiss - s.eiweiss, kohlenhydrate: z.kohlenhydrate - s.kohlenhydrate, fett: z.fett - s.fett }); }
     // Zu viel für eine Antwort: Die ältesten Tage fallen zuerst weg
     let l = tagebuch(a, d), weg = 0, gross = JSON.stringify(o).length + JSON.stringify(l).length;

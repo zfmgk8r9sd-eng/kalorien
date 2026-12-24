@@ -1,3 +1,4 @@
+import { FREI } from "./zucker.js";
 // Grundnahrungsmittel für die Offline-Suche.
 // Gerundete Richtwerte pro 100 g bzw. 100 ml: Name | kcal | Eiweiss | Kohlenhydrate | Fett | übliche Portion | Einheit
 const ROH = `
@@ -187,5 +188,5 @@ Aperol Spritz|85|0|8|0|200|ml`;
 
 export const BASIS = ROH.trim().split("\n").map((z) => {
   const [name, kcal, e, k, f, p, einheit] = z.split("|");
-  return { code: "basis-" + name, name, marke: "", kcal: +kcal, eiweiss: +e, kohlenhydrate: +k, fett: +f, portion: +p, packung: null, einheit: einheit || "g", quelle: "basis" };
+  return { code: "basis-" + name, name, marke: "", kcal: +kcal, eiweiss: +e, kohlenhydrate: +k, fett: +f, zucker: FREI[name] || 0, portion: +p, packung: null, einheit: einheit || "g", quelle: "basis" };
 });

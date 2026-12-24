@@ -288,3 +288,15 @@ test("Gesamtbewertung: der Tag vom 23. Dezember ist nicht im Rahmen", async () =
   const p = importPruefen('{"eintraege":[{"name":"Bier","kcal":210,"kohlenhydrate":15,"alkohol":20},{"name":"Wein","kcal":160,"kohlenhydrate":16}]}', new Set(), H); assert.equal(p.plan.eintraege[0].alkohol, 20); assert.deepEqual(p.hinweise, []);
   assert.equal(sicherungPruefen({ app: "kalorien-sicherung", kv: [], eintraege: [{ ...p.plan.eintraege[0] }] }).eintraege[0].alkohol, 20);
 });
+
+test("Zucker: Zutatenliste, eingebaute Lebensmittel, Bewertung", async () => {
+  const Z = await import("../public/js/zucker.js"), { BASIS } = await import("../public/js/basis.js"), { gesamt, tagesAmpel } = await import("../public/js/ampel.js");
+  for (const [k, v] of Object.entries(Z.FREI)) { const b = BASIS.find((x) => x.name === k); assert.ok(b, k); assert.ok(v <= b.kohlenhydrate, k); }
+  const F = (s, z, kat) => Z.freierZucker({ nutriments: { sugars_100g: s }, ingredients_text_de: z, categories_tags: kat });
+  assert.equal(F(13, "Joghurt, 12 % Erdbeeren, Zucker"), 9); assert.equal(F(4, "Magermilch, Joghurtkulturen"), 0); assert.equal(F(56, "Zucker, Palmöl, Haselnüsse, Magermilchpulver"), 56); assert.equal(F(63, "Datteln"), 0); assert.equal(F(9, "Orangensaft aus Orangensaftkonzentrat"), 9); assert.equal(F(4.5, "Tomaten, Tomatensaft, Salz"), 0); assert.equal(F(5, "Zuckermais, Wasser, Salz"), 0);
+  assert.equal(F(10, "", ["en:beverages", "en:fruit-juices"]), 10); assert.equal(F(11, "", ["en:fruits"]), 0); assert.equal(F(30, ""), 30); assert.equal(F(undefined, "Zucker"), null); assert.equal(F(0.3, "Zucker"), 0); assert.equal(Z.freierZucker({ nutriments: { sugars_100g: 20, "added-sugars_100g": 5 } }), 5);
+  assert.equal(Z.zuckerGramm({ kcal: 200, eiweiss: 40, fett: 4, kohlenhydrate: 0 }), 0); assert.equal(Z.zuckerGramm({ kcal: 500 }), null); assert.equal(Z.zuckerGramm({ kcal: 139, kohlenhydrate: 35, g: 330, lm: { code: "basis-Cola" } }), 35); assert.equal(Z.zuckerGramm({ name: "Rotwein", kcal: 166, kohlenhydrate: 1 }), 0);
+  const z = { kcal: 2600, eiweiss: 180, kohlenhydrate: 290, fett: 80, wasser_ml: 3000 }, g = (zucker, fehlt) => { const s = { kcal: 2500, eiweiss: 175, kohlenhydrate: 280, fett: 75, alkohol: 0, zucker, zuckerFehlt: fehlt }; return gesamt(tagesAmpel(s, 3000, z, true), s, z, true); };
+  assert.equal(Z.zuckerMax(z), 65); assert.deepEqual([g(40, 0).max, g(40, 0).wort], [12, "Guter Tag"]); assert.equal(g(80, 0).text, "Kalorien im Rahmen, zu viel Zucker"); assert.equal(g(120, 0).stufe, "gelb"); assert.equal(g(10, 2000).max, 11); assert.equal(g(120, 2000).max, 12);
+  const p = importPruefen('{"eintraege":[{"name":"Eis","kcal":200,"kohlenhydrate":24,"fett":10,"zucker":20}],"rezepte":[{"name":"Kuchen","pro_portion":{"kcal":300,"zucker":25},"zutaten":[{"id":"z1","name":"Mehl"}],"schritte":[{"text":"Backen"}]}]}', new Set(), H).plan; assert.equal(p.eintraege[0].zucker, 20); assert.equal(p.rezepte[0].naehr.zucker, 25);
+});

@@ -60,7 +60,7 @@ export function rezeptPruefen(r, fehler, hinweise) {
   if (fremd) hinweise.push(`${wo}: Im Text kam eine Zutat vor, die nicht in der Zutatenliste steht.`);
   const p = zahl(r.portionen), n = r.pro_portion || {}, kcal = zahl(n.kcal);
   const w = (k, max) => { const x = zahl(n[k]); return x >= 0 && x <= max ? Math.round(x * 10) / 10 : 0; };
-  const naehr = kcal >= 0 && kcal <= 5000 ? { kcal: Math.round(kcal), eiweiss: w("eiweiss", 500), kohlenhydrate: w("kohlenhydrate", 800), fett: w("fett", 500) } : null;
+  const naehr = kcal >= 0 && kcal <= 5000 ? { kcal: Math.round(kcal), eiweiss: w("eiweiss", 500), kohlenhydrate: w("kohlenhydrate", 800), fett: w("fett", 500), ...(n.zucker != null && zahl(n.zucker) >= 0 ? { zucker: w("zucker", 500) } : {}) } : null;
   if (!naehr) hinweise.push(`${wo}: Ohne Kalorien pro Portion lässt es sich nicht ins Tagebuch eintragen.`);
   const zeit = zahl(r.zeit_min);
   return { id: neueId(), name, beschreibung: String(r.beschreibung || "").trim().slice(0, 500), portionen: p >= 1 && p <= 50 ? Math.round(p) : 2, zeit: zeit > 0 && zeit <= 2880 ? Math.round(zeit) : null, naehr, zutaten, schritte, tipps: String(r.tipps || "").trim().slice(0, 1500) };
@@ -72,4 +72,4 @@ export function rezeptFuerClaude(r) {
   return `Dieses Rezept ist in meiner Kalorien-App gespeichert. Ich möchte es anpassen. Behalte den Namen, dann ersetzt die App das alte Rezept:\n\n\`\`\`json\n${JSON.stringify(o, null, 1)}\n\`\`\``;
 }
 export const portionenText = (n) => `${mengeText(n, "")} ${n > 1 ? "Portionen" : "Portion"}`;
-export const rezeptEintrag = (r, anzahl) => ({ name: r.name, menge: portionenText(anzahl), kcal: Math.round(r.naehr.kcal * anzahl), ...Object.fromEntries(["eiweiss", "kohlenhydrate", "fett"].map((k) => [k, Math.round(r.naehr[k] * anzahl * 10) / 10])), anzahl, rz: { id: r.id, name: r.name, naehr: r.naehr } });
+export const rezeptEintrag = (r, anzahl) => ({ name: r.name, menge: portionenText(anzahl), kcal: Math.round(r.naehr.kcal * anzahl), ...Object.fromEntries(["eiweiss", "kohlenhydrate", "fett", "zucker"].filter((k) => typeof r.naehr[k] === "number").map((k) => [k, Math.round(r.naehr[k] * anzahl * 10) / 10])), anzahl, rz: { id: r.id, name: r.name, naehr: r.naehr } });

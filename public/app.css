@@ -59,7 +59,7 @@ main > .chips { margin-bottom: 1rem; }
 .ampelknopf .urteil { display: inline-flex; align-items: center; gap: 0.4375rem; font-size: 1.0625rem; font-weight: 600; } .ampelknopf .urteil svg:last-child { width: 0.875rem; color: var(--leise); }
 .ampelknopf small { display: block; margin-top: 0.1875rem; font-size: 0.875rem; line-height: 1.35; color: var(--leise); text-wrap: balance; }
 .ampelknopf .ampel { margin: 0; }
-.naehr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.875rem; padding-top: 0.25rem; }
+.naehr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.875rem 1.25rem; padding-top: 0.25rem; }
 .naehr div { font-size: 0.8125rem; } .naehr dt { color: var(--leise); white-space: nowrap; } .naehr dd { margin: 0; white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 550; } .naehr .ampel { width: 0.6875rem; height: 0.6875rem; margin-left: 0.3125rem; }
 dl { margin: 0; }
 .spur { height: 0.5rem; margin: 0.375rem 0; background: var(--blass); border-radius: 1rem; overflow: hidden; }

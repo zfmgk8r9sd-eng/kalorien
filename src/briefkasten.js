@@ -7,7 +7,8 @@ const t = (type, description, mehr = {}) => ({ type, ...(description ? { descrip
 const zahl = (d) => t("number", d), wort = (d) => t("string", d), liste = (items, d) => t("array", d, { items });
 const objekt = (properties, required = [], d) => t("object", d, { properties, required });
 const DATUM = wort("JJJJ-MM-TT, weglassen für heute"), MAHLZEIT = t("string", "", { enum: ["fruehstueck", "mittag", "abend", "snack"] });
-const NAEHR = { kcal: zahl(), eiweiss: zahl("g"), kohlenhydrate: zahl("g"), fett: zahl("g") };
+const ZIEL = { kcal: zahl(), eiweiss: zahl("g"), kohlenhydrate: zahl("g"), fett: zahl("g") };
+const NAEHR = { ...ZIEL, zucker: zahl("g freier Zucker: zugesetzt oder aus Honig, Sirup, Saft. Ganzes Obst und Milch zählen nicht") };
 
 export const WERKZEUG = {
   name: "in_app_ablegen",
@@ -19,8 +20,8 @@ export const WERKZEUG = {
       eintraege: liste(objekt({ name: wort(), menge: wort("z. B. 1 Teller, ca. 400 g"), datum: DATUM, mahlzeit: MAHLZEIT, ...NAEHR, alkohol: zahl("Gramm reiner Alkohol, nur bei alkoholischen Getränken") }, ["name", "kcal"]), "Gegessenes. Werte gelten für die gegessene Menge."),
       wasser: liste(objekt({ ml: zahl(), datum: DATUM }, ["ml"]), "Wird zum Tag dazugezählt."),
       koerper: liste(objekt({ datum: DATUM, gewicht_kg: zahl(), kfa: zahl("Körperfett in Prozent"), umfang: t("object", "Umfänge in cm: hals, schultern, brust, taille, bauch, huefte, oberarm_links, oberarm_rechts, oberschenkel_links, oberschenkel_rechts, wade_links, wade_rechts", { additionalProperties: { type: "number" } }) }), "Nur gemessene Werte."),
-      ziele: objekt({ ...NAEHR, kcal: zahl("mindestens 1200"), wasser_ml: zahl(), gewicht_kg: zahl() }, [], "Tagesziele. Ersetzt nur genannte Werte."),
-      lebensmittel: liste(objekt({ name: wort(), kcal_100: zahl(), eiweiss_100: zahl(), kohlenhydrate_100: zahl(), fett_100: zahl(), portion_g: zahl() }, ["name", "kcal_100"]), "Eigene Produkte mit Werten pro 100 g."),
+      ziele: objekt({ ...ZIEL, kcal: zahl("mindestens 1200"), wasser_ml: zahl(), gewicht_kg: zahl() }, [], "Tagesziele. Ersetzt nur genannte Werte."),
+      lebensmittel: liste(objekt({ name: wort(), kcal_100: zahl(), eiweiss_100: zahl(), kohlenhydrate_100: zahl(), fett_100: zahl(), zucker_100: zahl("freier Zucker"), portion_g: zahl() }, ["name", "kcal_100"]), "Eigene Produkte mit Werten pro 100 g."),
       rezepte: liste(objekt({ name: wort("Gleicher Name ersetzt das gespeicherte Rezept"), beschreibung: wort(), portionen: zahl(), zeit_min: zahl(), pro_portion: objekt(NAEHR, ["kcal"]), zutaten: liste(objekt({ id: wort("z1, z2, ..."), menge: zahl(), einheit: wort("g, ml, EL, TL, Stück ..."), name: wort() }, ["id", "name"])), schritte: liste(objekt({ titel: wort(), text: wort("Mengen nur als Platzhalter wie {z1}"), timer_min: zahl("wenn gewartet werden muss") }, ["text"])), tipps: wort() }, ["name", "portionen", "pro_portion", "zutaten", "schritte"])),
       essensplan: liste(objekt({ datum: wort("JJJJ-MM-TT"), mahlzeit: MAHLZEIT, zeit: wort("HH:MM"), name: wort(), rezept: wort("genauer Name eines gespeicherten oder mitgelieferten Rezepts"), portionen: zahl("frisch gekocht für alle, 0 bei Resten"), ...NAEHR, notiz: wort() }, ["datum", "mahlzeit", "name"]), "Geplantes, noch nicht gegessen. Werte gelten für die Portion des Nutzers."),
       einkaufsliste: objekt({ ersetzen: t("boolean", "true leert zuerst die offene Liste"), artikel: liste(objekt({ name: wort(), menge: wort("nur die Menge, keine Tage"), einkaufstag: wort("JJJJ-MM-TT. Bei mehreren Einkaufstagen je Tag ein eigener Artikel mit eigener Menge"), kategorie: t("string", "", { enum: ["Obst und Gemüse", "Brot und Backwaren", "Fleisch und Fisch", "Milchprodukte und Eier", "Vorrat", "Tiefkühl", "Getränke", "Haushalt", "Sonstiges"] }), laden: wort(), preis: zahl("Euro für die ganze Menge"), aktion: wort("nur mit gefundener, gültiger Quelle"), aktion_bis: wort("JJJJ-MM-TT"), quelle: wort("https-Adresse des Angebots") }, ["name"])) }, ["artikel"]),
