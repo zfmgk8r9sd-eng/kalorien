@@ -54,7 +54,7 @@ main > .chips { margin-bottom: 1rem; }
 .ring { position: relative; width: 10.5rem; height: 10.5rem; display: grid; place-items: center; }
 .ring svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); fill: none; }
 .ring .bahn { stroke: var(--akzent-hell); } .ring .wert { transition: stroke-dashoffset 0.9s var(--feder); }
-.ring p b { display: block; font: 700 2.375rem/1.05 var(--rund); letter-spacing: -0.02em; } .ring p { font-size: 0.875rem; line-height: 1.25; color: var(--leise); max-width: 6.5rem; } .ring p b { color: var(--tinte); }
+.ring p b { display: block; font: 700 2.375rem/1.05 var(--rund); letter-spacing: -0.02em; } .ring p { font-size: 0.875rem; line-height: 1.25; color: var(--leise); max-width: 6.5rem; } .ring p b { color: var(--tinte); } .ring p.drueber b { color: var(--rot); }
 .ampelknopf { display: block; width: 100%; min-height: 2.75rem; margin: 0.375rem 0 1rem; padding: 0.375rem 0.5rem; text-align: center; }
 .ampelknopf .urteil { display: inline-flex; align-items: center; gap: 0.4375rem; font-size: 1.0625rem; font-weight: 600; } .ampelknopf .urteil svg:last-child { width: 0.875rem; color: var(--leise); }
 .ampelknopf small { display: block; margin-top: 0.1875rem; font-size: 0.875rem; line-height: 1.35; color: var(--leise); text-wrap: balance; }

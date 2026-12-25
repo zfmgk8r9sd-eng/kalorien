@@ -22,7 +22,7 @@ import { mengeText, portionenText, rezeptEintrag, rezeptFuerClaude, schrittTeile
 import { ausBild, kameraStarten, normal, pruefziffer } from "./scan.js";
 import { datumText, esc, MAHLZEITEN, mahlzeitName, n0, n1, neueId, plusTage, tag, tagName, eingabe, feldwert } from "./util.js";
 
-const VERSION = "2.7.0";
+const VERSION = "2.7.1";
 const $ = (s, w = document) => w.querySelector(s);
 const ansicht = $("#ansicht"), tabs = $("#tabs"), blatt = $("#blatt"), kamera = $("#kamera");
 
@@ -96,7 +96,7 @@ function heuteHtml() {
   return `<header class="kopf"><div><h1>${tagName(d)}</h1><p class="leise">${datumText(d)}</p></div>
     <button class="pfeil" data-tun="tag" data-n="-1" aria-label="Vorheriger Tag">${icon("links")}</button><button class="pfeil" data-tun="tag" data-n="1" aria-label="Nächster Tag" ${d >= plusTage(tag(), 7) ? "disabled" : ""}>${icon("rechts")}</button><button class="pfeil" data-tun="tab" data-tab="mehr" aria-label="Einstellungen">${icon("mehr")}</button></header>${D.besitzer ? "" : `<button class="knopf zweit kochtnoch" data-tun="serverCode">Server mit Code schützen</button>`}${postHinweis()}${sicherungHinweis()}${weiterKochen()}
   <section class="etikett" aria-label="Tagesbilanz">
-    <div class="ziffern"><span><b data-zahl="gegessen">${n0(s.kcal)}</b> gegessen</span><div class="ring">${ring(s.kcal / z.kcal, S.ring ?? 0, `${n0(s.kcal)} von ${n0(z.kcal)} Kilokalorien gegessen`)}<p><b data-zahl="rest">${n0(Math.abs(rest))}</b> ${rest >= 0 ? "kcal übrig" : "kcal darüber"}</p></div><span><b data-zahl="ziel">${n0(z.kcal)}</b> Ziel</span></div>
+    <div class="ziffern"><span><b data-zahl="gegessen">${n0(s.kcal)}</b> gegessen</span><div class="ring">${ring(s.kcal / z.kcal, S.ring ?? 0, `${n0(s.kcal)} von ${n0(z.kcal)} Kilokalorien gegessen`)}<p${rest < 0 ? ' class="drueber"' : ""}><b data-zahl="rest">${n0(Math.abs(rest))}</b> ${rest >= 0 ? "kcal übrig" : "kcal darüber"}</p></div><span><b data-zahl="ziel">${n0(z.kcal)}</b> Ziel</span></div>
     ${an ? `<button class="ampelknopf" data-tun="ampel" aria-label="Tagesbewertung: ${ges.wort}. ${ges.text}. Erklärung anzeigen"><span class="urteil">${zeichen(ges, true)}${ges.wort}${icon("rechts")}</span><small>${ges.text}</small></button>` : '<p style="height:1rem"></p>'}
     <dl class="naehr">${MAKROS.map(([k, n]) => `<div><dt>${n}</dt><dd>${spur(s[k], z[k], am[k].stufe)}${n0(s[k])} / ${n0(z[k])} g${an ? zeichen(am[k]) : ""}</dd></div>`).join("")}<div><dt>Zucker</dt><dd>${spur(s.zucker, zuckerMax(z), am.zucker?.stufe || "")}${zuckerIst(s)} / ${n0(zuckerMax(z))} g${an ? zeichen(am.zucker) : ""}</dd></div></dl>
   </section>${notiz}

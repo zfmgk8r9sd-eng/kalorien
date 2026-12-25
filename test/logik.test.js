@@ -300,3 +300,8 @@ test("Zucker: Zutatenliste, eingebaute Lebensmittel, Bewertung", async () => {
   assert.equal(Z.zuckerMax(z), 65); assert.deepEqual([g(40, 0).max, g(40, 0).wort], [12, "Guter Tag"]); assert.equal(g(80, 0).text, "Kalorien im Rahmen, zu viel Zucker"); assert.equal(g(120, 0).stufe, "gelb"); assert.equal(g(10, 2000).max, 11); assert.equal(g(120, 2000).max, 12);
   const p = importPruefen('{"eintraege":[{"name":"Eis","kcal":200,"kohlenhydrate":24,"fett":10,"zucker":20}],"rezepte":[{"name":"Kuchen","pro_portion":{"kcal":300,"zucker":25},"zutaten":[{"id":"z1","name":"Mehl"}],"schritte":[{"text":"Backen"}]}]}', new Set(), H).plan; assert.equal(p.eintraege[0].zucker, 20); assert.equal(p.rezepte[0].naehr.zucker, 25);
 });
+
+test("Begründung nennt Kohlenhydrate grammatisch richtig", async () => {
+  const { gesamt, tagesAmpel } = await import("../public/js/ampel.js"), z = { kcal: 2600, eiweiss: 180, kohlenhydrate: 290, fett: 80, wasser_ml: 3000 }, T = (x) => { const s = { kcal: 4737, eiweiss: 170, kohlenhydrate: 383, fett: 70, alkohol: 0, zucker: 10, zuckerFehlt: 0, ...x }; return gesamt(tagesAmpel(s, 3000, z, true), s, z, true).text; };
+  assert.equal(T({ fett: 204, zucker: 107 }), "Kalorien deutlich über dem Ziel, zu viele Kohlenhydrate, zu viel Fett und Zucker"); assert.equal(T({}), "Kalorien deutlich über dem Ziel, zu viele Kohlenhydrate");
+});
